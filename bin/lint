@@ -58,4 +58,6 @@ CMD ["--help"]
 EOF
 docker build --file build/golint/Dockerfile --tag golint --quiet build/golint &>/dev/null
 
-(cd src && find cmd -name '*.go' | sed 's/\.\///' | xargs docker run --rm -v $(pwd):/work -w /work golint)
+# Check the package, not a raw file list. A file list is compiled as
+# command-line-arguments and ignores the amd64 / non-amd64 build tags.
+docker run --rm -v "$(pwd)/src":/work -w /work golint ./cmd
