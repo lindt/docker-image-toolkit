@@ -8,7 +8,7 @@ Feature: Export_Binary
   Scenario: Simple
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo '#!/bin/sh' > /my_command && chmod +x /my_command
 
@@ -28,7 +28,7 @@ Feature: Export_Binary
   Scenario: binary dependencies
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 
@@ -45,11 +45,10 @@ Feature: Export_Binary
       lib/ld-musl-x86_64.so.1
       """
 
-  @skip
   Scenario: binary dependencies with soft link
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN ln -s /bin/busybox /bin/my_symlink
@@ -70,7 +69,7 @@ Feature: Export_Binary
   Scenario: binary dependencies with hard link
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN ln /bin/busybox /bin/my_symlink
@@ -90,7 +89,7 @@ Feature: Export_Binary
   Scenario: binary dependencies with hardlink2
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN apk update && apk add python3
@@ -108,14 +107,14 @@ Feature: Export_Binary
       """
       lib/ld-musl-x86_64.so.1
       usr/bin/python3
-      usr/bin/python3.10
-      usr/lib/libpython3.10.so.1.0
+      usr/bin/python3.14
+      usr/lib/libpython3.14.so.1.0
       """
 
   Scenario: ldd2
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 

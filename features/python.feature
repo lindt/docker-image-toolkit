@@ -7,40 +7,32 @@ Feature: Python
   Scenario: standard
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN apk add python3
 
       COPY docker-image-toolkit /docker-image-toolkit
-      RUN export PYTHONDONTWRITEBYTECODE=1 && /docker-image-toolkit export --path=/export -- /usr/bin/python3.10 -B -c "print('hello')"
-      RUN find /export -iname '*.pyc' | xargs rm  # TODO!!!
+      RUN export PYTHONDONTWRITEBYTECODE=1 && /docker-image-toolkit export --path=/export -- /usr/bin/python3.14 -B -c "print('hello')"
+      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
       """
     When I build this docker image
-    Then instantiating the image with command «/usr/bin/python3.10 -c print('huhuhi')» results in
+    Then instantiating the image with command «/usr/bin/python3.14 -c print('huhuhi')» results in
       """
       huhuhi
       """
     Then it contains the following files
       """
       lib/ld-musl-x86_64.so.1
-      usr/bin/python3.10
-      usr/lib/libpython3.10.so.1.0
-      usr/lib/python3.10/_collections_abc.py
-      usr/lib/python3.10/_sitebuiltins.py
-      usr/lib/python3.10/abc.py
-      usr/lib/python3.10/codecs.py
-      usr/lib/python3.10/encodings/__init__.py
-      usr/lib/python3.10/encodings/aliases.py
-      usr/lib/python3.10/encodings/utf_8.py
-      usr/lib/python3.10/genericpath.py
-      usr/lib/python3.10/io.py
-      usr/lib/python3.10/os.py
-      usr/lib/python3.10/posixpath.py
-      usr/lib/python3.10/site.py
-      usr/lib/python3.10/stat.py
+      usr/bin/python3.14
+      usr/lib/libpython3.14.so.1.0
+      usr/lib/python3.14/encodings/__init__.py
+      usr/lib/python3.14/encodings/aliases.py
+      usr/lib/python3.14/encodings/utf_8.py
+      usr/lib/python3.14/linecache.py
+      usr/lib/python3.14/os.py
       """
 
   Scenario: usage of environment
@@ -51,7 +43,7 @@ Feature: Python
       """
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN apk add python3
 
@@ -62,7 +54,7 @@ Feature: Python
       # TODO: remove PATH
       RUN PATH=/usr/bin /docker-image-toolkit export --binary /usr/bin/env --path=/export -- /foo.py
       RUN chmod 777 /export/usr/bin/* # TODO
-      RUN find /export -iname '*.pyc' | xargs rm  # TODO!!!
+      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
@@ -79,21 +71,12 @@ Feature: Python
       lib/ld-musl-x86_64.so.1
       usr/bin/env
       usr/bin/python3
-      usr/bin/python3.10
-      usr/lib/libpython3.10.so.1.0
-      usr/lib/python3.10/_collections_abc.py
-      usr/lib/python3.10/_sitebuiltins.py
-      usr/lib/python3.10/abc.py
-      usr/lib/python3.10/codecs.py
-      usr/lib/python3.10/encodings/__init__.py
-      usr/lib/python3.10/encodings/aliases.py
-      usr/lib/python3.10/encodings/utf_8.py
-      usr/lib/python3.10/genericpath.py
-      usr/lib/python3.10/io.py
-      usr/lib/python3.10/os.py
-      usr/lib/python3.10/posixpath.py
-      usr/lib/python3.10/site.py
-      usr/lib/python3.10/stat.py
+      usr/bin/python3.14
+      usr/lib/libpython3.14.so.1.0
+      usr/lib/python3.14/encodings/__init__.py
+      usr/lib/python3.14/encodings/aliases.py
+      usr/lib/python3.14/encodings/utf_8.py
+      usr/lib/python3.14/os.py
       """
 
   Scenario: dynamic libraries
@@ -106,11 +89,11 @@ Feature: Python
     And a file «foo.sh» is created
       """
       #!/bin/sh
-      /usr/bin/python3.10 /foo.py
+      /usr/bin/python3.14 /foo.py
       """
     And created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN apk add python3
 
@@ -120,7 +103,7 @@ Feature: Python
       COPY foo.sh /foo.sh
 
       RUN /docker-image-toolkit export --path=/export -- sh /foo.sh
-      RUN find /export -iname '*.pyc' | xargs rm  # TODO!!!
+      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
@@ -133,40 +116,32 @@ Feature: Python
       foo.py
       foo.sh
       lib/ld-musl-x86_64.so.1
-      usr/bin/python3.10
-      usr/lib/libpython3.10.so.1.0
-      usr/lib/python3.10/_collections_abc.py
-      usr/lib/python3.10/_sitebuiltins.py
-      usr/lib/python3.10/abc.py
-      usr/lib/python3.10/codecs.py
-      usr/lib/python3.10/collections/__init__.py
-      usr/lib/python3.10/copyreg.py
-      usr/lib/python3.10/encodings/__init__.py
-      usr/lib/python3.10/encodings/aliases.py
-      usr/lib/python3.10/encodings/utf_8.py
-      usr/lib/python3.10/enum.py
-      usr/lib/python3.10/functools.py
-      usr/lib/python3.10/genericpath.py
-      usr/lib/python3.10/io.py
-      usr/lib/python3.10/json/__init__.py
-      usr/lib/python3.10/json/decoder.py
-      usr/lib/python3.10/json/encoder.py
-      usr/lib/python3.10/json/scanner.py
-      usr/lib/python3.10/keyword.py
-      usr/lib/python3.10/lib-dynload/_json.cpython-310-x86_64-linux-gnu.so
-      usr/lib/python3.10/operator.py
-      usr/lib/python3.10/os.py
-      usr/lib/python3.10/posixpath.py
-      usr/lib/python3.10/re.py
-      usr/lib/python3.10/reprlib.py
-      usr/lib/python3.10/site.py
-      usr/lib/python3.10/sre_compile.py
-      usr/lib/python3.10/sre_constants.py
-      usr/lib/python3.10/sre_parse.py
-      usr/lib/python3.10/stat.py
-      usr/lib/python3.10/types.py
+      usr/bin/python3.14
+      usr/lib/libpython3.14.so.1.0
+      usr/lib/python3.14/collections/__init__.py
+      usr/lib/python3.14/copyreg.py
+      usr/lib/python3.14/encodings/__init__.py
+      usr/lib/python3.14/encodings/aliases.py
+      usr/lib/python3.14/encodings/utf_8.py
+      usr/lib/python3.14/enum.py
+      usr/lib/python3.14/functools.py
+      usr/lib/python3.14/json/__init__.py
+      usr/lib/python3.14/json/decoder.py
+      usr/lib/python3.14/json/encoder.py
+      usr/lib/python3.14/json/scanner.py
+      usr/lib/python3.14/keyword.py
+      usr/lib/python3.14/lib-dynload/_json.cpython-314-x86_64-linux-musl.so
+      usr/lib/python3.14/operator.py
+      usr/lib/python3.14/os.py
+      usr/lib/python3.14/re/__init__.py
+      usr/lib/python3.14/re/_casefix.py
+      usr/lib/python3.14/re/_compiler.py
+      usr/lib/python3.14/re/_constants.py
+      usr/lib/python3.14/re/_parser.py
+      usr/lib/python3.14/reprlib.py
+      usr/lib/python3.14/types.py
       """
-    Then instantiating the image with command «/usr/bin/python3.10 /foo.py» results in
+    Then instantiating the image with command «/usr/bin/python3.14 /foo.py» results in
       """
       {"foo": "bar"}
       """
@@ -175,14 +150,14 @@ Feature: Python
   Scenario: standard with link
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN apk add python3
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN export PYTHONDONTWRITEBYTECODE=1 && /docker-image-toolkit export --path=/export -- /usr/bin/python3 -B -c "print('hello')"
       RUN chmod 777 /export/usr/bin/* # TODO
-      RUN find /export -iname '*.pyc' | xargs rm  # TODO!!!
+      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
@@ -192,21 +167,13 @@ Feature: Python
       """
       lib/ld-musl-x86_64.so.1
       usr/bin/python3
-      usr/bin/python3.10
-      usr/lib/libpython3.10.so.1.0
-      usr/lib/python3.10/_collections_abc.py
-      usr/lib/python3.10/_sitebuiltins.py
-      usr/lib/python3.10/abc.py
-      usr/lib/python3.10/codecs.py
-      usr/lib/python3.10/encodings/__init__.py
-      usr/lib/python3.10/encodings/aliases.py
-      usr/lib/python3.10/encodings/utf_8.py
-      usr/lib/python3.10/genericpath.py
-      usr/lib/python3.10/io.py
-      usr/lib/python3.10/os.py
-      usr/lib/python3.10/posixpath.py
-      usr/lib/python3.10/site.py
-      usr/lib/python3.10/stat.py
+      usr/bin/python3.14
+      usr/lib/libpython3.14.so.1.0
+      usr/lib/python3.14/encodings/__init__.py
+      usr/lib/python3.14/encodings/aliases.py
+      usr/lib/python3.14/encodings/utf_8.py
+      usr/lib/python3.14/linecache.py
+      usr/lib/python3.14/os.py
       """
     Then instantiating the image with command «/usr/bin/python3 -c print('huhuhi')» results in
       """

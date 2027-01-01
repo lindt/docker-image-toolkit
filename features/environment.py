@@ -1,9 +1,9 @@
-from subprocess import check_call, DEVNULL
+from subprocess import check_call
 
 
 def before_scenario(context, _):
-    check_call(['rm', '-rf', 'build'], stdout=DEVNULL, stderr=DEVNULL)
-    check_call(['bin/build_elf'])
+    check_call(["rm", "-rf", "build"])
+    check_call(["bin/build_elf"])
 
 
 def after_scenario(context, _):

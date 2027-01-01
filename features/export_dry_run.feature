@@ -11,7 +11,7 @@ Feature: Export Dry Run
   Scenario: simple build
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo '#!/bin/sh' > /my_command && chmod +x /my_command
 
@@ -37,7 +37,7 @@ Feature: Export Dry Run
   Scenario: failing call
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 
@@ -60,7 +60,7 @@ Feature: Export Dry Run
   Scenario: simple build «execve syscall»
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo '#!/bin/sh' > /my_command && echo "/my_command2" >> /my_command && chmod +x /my_command
       RUN echo '#!/bin/sh' > /my_command2 && chmod +x /my_command2
@@ -87,7 +87,7 @@ Feature: Export Dry Run
   Scenario: chaining
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo '#!/bin/sh' > /my_command && echo "echo test" >> /my_command && chmod +x /my_command
       RUN echo '#!/bin/sh' > /my_command2 && echo "echo test" >> /my_command2 && chmod +x /my_command2
@@ -109,11 +109,10 @@ Feature: Export Dry Run
       my_command2
       """
 
-  @skip
   Scenario: follows exec
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN touch /my_file
 
@@ -164,7 +163,7 @@ Feature: Export Dry Run
       """
     Given created a Docker build description like this
       """
-      FROM ubuntu as development
+      FROM ubuntu:24.04 as development
 
       RUN apt update && apt-get install -y gcc
 
@@ -191,7 +190,7 @@ Feature: Export Dry Run
   Scenario: supports «execve»
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN touch /my_file
       RUN echo '#!/bin/sh' > /my_command && \
@@ -218,7 +217,7 @@ Feature: Export Dry Run
   Scenario: supports forking
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN touch /forked_file
       RUN touch /non_forked_file

@@ -4,7 +4,7 @@ Feature: Dry Run
   Scenario: used files
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo "#!/bin/sh" > /my_command
       RUN chmod +x /my_command

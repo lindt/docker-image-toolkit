@@ -1,13 +1,13 @@
+//go:build linux
+
 /*
 Copyright © 2025 Manitaro
-
 */
 package cmd
 
 import (
 	"fmt"
 	"io"
-	"io/ioutil"
 	"log"
 	"os"
 	"os/exec"
@@ -19,8 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/u-root/u-root/pkg/ldd"
-	"golang.org/manitaro/docker-image-toolkit/strace"
-
+	"github.com/u-root/u-root/pkg/strace"
 	"golang.org/x/sys/unix"
 )
 
@@ -30,6 +29,8 @@ var directories []string
 var probes []string
 var configs []string
 var verbose bool = false
+var seenBinaries = map[string]struct{}{}
+var seenConfigs = map[string]struct{}{}
 
 var InfoLogger *log.Logger = log.New(os.Stderr, "INFO: ", log.Ldate|log.Ltime)
 var WarningLogger *log.Logger = log.New(os.Stderr, "WARNING: ", log.Ldate|log.Ltime)
@@ -128,20 +129,6 @@ func copyFileContents(src, dst string) (err error) {
 	return
 }
 
-func splitByDelimiter(values []string, delimiter string) [][]string {
-	// TODO: unittest :(
-	var result [][]string
-	var startIdx = 0
-	for index, value := range append(values, delimiter) {
-		if value == delimiter {
-			result = append(result, values[startIdx:index])
-			startIdx = index + 1
-		}
-	}
-
-	return result
-}
-
 func exeee(cmd *cobra.Command, args []string) {
 	if len(args) == 0 && len(binaries) == 0 && len(configs) == 0 {
 		panic("need to provide binaries, configs or remains. running without anything is not allowed")
@@ -232,7 +219,7 @@ func traceCommand(command []string) error {
 }
 
 func CopyDirectory(scrDir, dest string) error {
-	entries, err := ioutil.ReadDir(scrDir)
+	entries, err := os.ReadDir(scrDir)
 	if err != nil {
 		return err
 	}
@@ -273,9 +260,9 @@ func CopyDirectory(scrDir, dest string) error {
 			return err
 		}
 
-		isSymlink := entry.Mode()&os.ModeSymlink != 0
+		isSymlink := entry.Type()&os.ModeSymlink != 0
 		if !isSymlink {
-			if err := os.Chmod(destPath, entry.Mode()); err != nil {
+			if err := os.Chmod(destPath, fileInfo.Mode()); err != nil {
 				return err
 			}
 		}
@@ -337,142 +324,107 @@ func CopySymLink(source, dest string) error {
 }
 
 func isReading(val uint64) bool {
-	var v = val & syscall.O_ACCMODE
+	v := val & syscall.O_ACCMODE
 	return v == syscall.O_RDONLY || v == syscall.O_RDWR
 }
 
 func isDirectory(val uint64) bool {
-	return (val&^syscall.O_ACCMODE)&(syscall.O_DIRECTORY|0x20000) != 0
+	return val&uint64(syscall.O_DIRECTORY) != 0
 }
 
-// PrintTraces prints every trace event to w.
+// RecordSysCallTraces collects files opened or executed by the traced process.
+// Reads that fail are skipped: after execve the previous address space is gone,
+// and short-lived paths may already have disappeared.
 func RecordSysCallTraces() strace.EventCallback {
-	// const OPEN_DIRECTORY = 0x10000
 	return func(t strace.Task, record *strace.TraceRecord) error {
-
+		if record.Syscall == nil {
+			return nil
+		}
 		switch record.Event {
-
 		case strace.SyscallEnter:
-			if record.Syscall.Sysno == 59 /* execve*/ {
-				path, err := strace.ReadString(t, record.Syscall.Args[0].Pointer(), unix.PathMax)
-				if err != nil {
-					panic(fmt.Sprintf("could not decode execve path: %v", err))
-				}
-				if path != "<nil>" {
-					newPath, errlook := exec.LookPath(path) // TODO: lookup with execve PATH
-					if errlook != nil {
-						panic(fmt.Sprintf("Cannot find %s in PATH\n%s\n", path, errlook))
-					}
-					if _, err := os.Stat(newPath); err != nil {
-						panic(fmt.Sprintf("File not exists %s\n", newPath))
-					}
-					// TODO: ignore directories!!!!
-					appendBinary(newPath)
-				}
+			if record.Syscall.Sysno == unix.SYS_EXECVE {
+				recordExec(t, record)
 			}
-
 		case strace.SyscallExit:
-			if record.Syscall.Sysno == 257 /* openat */ {
-				path, err := strace.ReadString(t, record.Syscall.Args[1].Pointer(), unix.PathMax)
-				if err != nil {
-					return nil // TODO: debug into if this temporary files could be handled different
-				}
-				fileMode := uint64(record.Syscall.Args[2].Uint())
-				fileHandle := int64(record.Syscall.Ret[0].Int())
-				if fileHandle > 0 {
-					if !isDirectory(fileMode) { // } fileMode&OPEN_DIRECTORY == 0 {
-						if isReading(fileMode) && fileHandle > 0 { // was before:  fileMode%32768 == 0
-
-							if path != "<nil>" {
-								if _, err := os.Stat(path); err != nil {
-									panic(fmt.Sprintf("File not exists %s\n", path))
-								}
-
-								appendPath(path)
-							}
-						}
-					}
-				}
-			}
-			if record.Syscall.Sysno == 0 /* read */ {
-			} else if record.Syscall.Sysno == 228 /* clock_gettime */ {
-			} else if record.Syscall.Sysno == 202 /* futex */ {
-			} else if record.Syscall.Sysno == 3 /* close */ {
-			} else if record.Syscall.Sysno == 4 /* stat */ {
-			} else if record.Syscall.Sysno == 9 /* mmap */ {
-			} else if record.Syscall.Sysno == 11 /* munmap */ {
-			} else if record.Syscall.Sysno == 8 /* lseek */ {
-			} else if record.Syscall.Sysno == 10 /* mprotect */ {
-			} else if record.Syscall.Sysno == 72 /* fcntl */ {
-			} else if record.Syscall.Sysno == 89 /* readlink */ {
-			} else if record.Syscall.Sysno == 2 /* open */ {
-				fileHandle := int64(record.Syscall.Ret[0].Int())
-				path, err := strace.ReadString(t, record.Syscall.Args[0].Pointer(), unix.PathMax)
-				if err != nil {
-					if record.Syscall.Sysno == 2 /* open */ {
-						return nil // TODO: debug into if this temporary files could be handled different
-					}
-					panic(fmt.Sprintf("could not decode path: %v (%v)", err, record.Syscall.Sysno))
-				}
-				fileMode := uint64(record.Syscall.Args[1].Uint())
-
-				if !isDirectory(fileMode) { // fileMode&OPEN_DIRECTORY == 0 {
-					if isReading(fileMode) && fileHandle > 0 {
-						if path != "<nil>" {
-							if _, err := os.Stat(path); err != nil {
-								panic(fmt.Sprintf("File not exists %s\n", path))
-							}
-							// TODO: ignore directories!
-							appendPath(path)
-						}
-					}
-				}
-
-				if verbose {
-					InfoLogger.Printf("open file %v with %v\n", path, fileMode)
-				}
-			} else if record.Syscall.Sysno == 21 /* access */ {
-				path, err := strace.ReadString(t, record.Syscall.Args[0].Pointer(), unix.PathMax)
-				if err != nil {
-					panic(fmt.Sprintf("could not decode access path: %v", err))
-				}
-				result := int64(record.Syscall.Ret[0].Int())
-
-				if result == 0 {
-					if path != "<nil>" {
-						if _, err := os.Stat(path); err != nil {
-							panic(fmt.Sprintf("File not exists %s\n", path))
-						}
-						// TODO: ignore directories!
-						appendPath(path)
-					}
-				}
-
-				if verbose {
-					InfoLogger.Printf("access file %v with %v\n", path, result)
-				}
-			} else if record.Syscall.Sysno == 59 /* execve*/ {
-				path, err := strace.ReadString(t, record.Syscall.Args[0].Pointer(), unix.PathMax)
-				if err != nil {
-					panic(fmt.Sprintf("could not decode execve path: %v", err))
-				}
-				if path != "<nil>" {
-					if _, err := os.Stat(path); err != nil {
-						panic(fmt.Sprintf("File not exists %s\n", path))
-					}
-					appendBinary(path)
-				}
-			}
-		case strace.NewChild:
-			if verbose {
-				InfoLogger.Printf("spawning new child %v for %v\n", record.NewChild.PID, record.PID)
-			}
-		default:
-			if verbose {
-				InfoLogger.Printf("other event %v\n", record.Event)
+			sysno := record.Syscall.Sysno
+			if pathArg, flagsArg, ok := openSyscall(sysno); ok {
+				recordOpen(t, record, pathArg, flagsArg)
+			} else if pathArg, ok := accessSyscall(sysno); ok {
+				recordAccess(t, record, pathArg)
+			} else if pathArg, ok := statSyscall(sysno); ok {
+				recordExistingFile(t, record, pathArg)
 			}
 		}
 		return nil
+	}
+}
+
+func readUserPath(t strace.Task, addr strace.Addr) (string, bool) {
+	path, err := strace.ReadString(t, addr, unix.PathMax)
+	if err != nil || path == "" || path == "<nil>" {
+		return "", false
+	}
+	return path, true
+}
+
+func resolveTracedPath(pid int, path string) string {
+	if !strings.HasPrefix(path, "/") {
+		if found, err := exec.LookPath(path); err == nil {
+			path = found
+		} else if cwd, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil {
+			path = filepath.Join(cwd, path)
+		}
+	}
+	return path
+}
+
+func recordExec(t strace.Task, record *strace.TraceRecord) {
+	path, ok := readUserPath(t, record.Syscall.Args[0].Pointer())
+	if !ok {
+		return
+	}
+	path = resolveTracedPath(record.PID, path)
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	appendBinary(path)
+}
+
+func recordOpen(t strace.Task, record *strace.TraceRecord, pathArg, flagsArg int) {
+	ret := int64(record.Syscall.Ret[0].Int())
+	flags := uint64(record.Syscall.Args[flagsArg].Uint64())
+	if ret <= 0 || isDirectory(flags) || !isReading(flags) {
+		return
+	}
+	path, ok := readUserPath(t, record.Syscall.Args[pathArg].Pointer())
+	if !ok {
+		return
+	}
+	rememberFile(resolveTracedPath(record.PID, path))
+}
+
+func recordAccess(t strace.Task, record *strace.TraceRecord, pathArg int) {
+	recordExistingFile(t, record, pathArg)
+}
+
+func recordExistingFile(t strace.Task, record *strace.TraceRecord, pathArg int) {
+	if int64(record.Syscall.Ret[0].Int()) != 0 {
+		return
+	}
+	path, ok := readUserPath(t, record.Syscall.Args[pathArg].Pointer())
+	if !ok {
+		return
+	}
+	rememberFile(resolveTracedPath(record.PID, path))
+}
+
+func rememberFile(path string) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return
+	}
+	if info.Mode().IsRegular() {
+		appendPath(path)
 	}
 }
 
@@ -505,46 +457,81 @@ func runAndCollectTrace(cmd *exec.Cmd) []*strace.TraceRecord {
 }
 
 func appendBinary(path string) {
+	if _, ok := seenBinaries[path]; ok {
+		return
+	}
 	fileInfo, err := os.Stat(path)
 	if err != nil {
-		panic(fmt.Sprintf("file %v not avail", path))
+		return
 	}
-
 	if fileInfo.IsDir() {
+		seenBinaries[path] = struct{}{}
 		directories = append(directories, path)
 	} else if fileInfo.Mode().IsRegular() {
+		seenBinaries[path] = struct{}{}
 		binaries = append(binaries, path)
-	} else {
-		panic(fmt.Sprintf("ignoring file: %v", path))
 	}
 }
 
 func appendPath(path string) {
+	if _, ok := seenConfigs[path]; ok {
+		return
+	}
 	fileInfo, err := os.Stat(path)
 	if err != nil {
-		panic(fmt.Sprintf("file %v not avail", path))
+		return
 	}
 	if fileInfo.IsDir() {
+		seenConfigs[path] = struct{}{}
 		directories = append(directories, path)
 	} else if fileInfo.Mode().IsRegular() {
+		seenConfigs[path] = struct{}{}
 		configs = append(configs, path)
-	} else {
-		panic(fmt.Sprintf("ignoring file: %v", path))
 	}
 }
 
-func copyBinary(src, dst string) {
-	// TODO: unroll directories
+// dependencyClosure returns src, any symlink targets, and shared libraries.
+func dependencyClosure(src string) []string {
+	seen := map[string]struct{}{}
+	var ordered []string
 
-	copyFileEasy(src, dst)
-
-	dependencies, err := ldd.Ldd([]string{src})
-	if err != nil {
-		WarningLogger.Printf("ldd failed, but continue: %s -> %s: %s\n", src, dst, err)
-	} else {
-		for _, dependency := range dependencies {
-			copyFileEasy(dependency.FullName, dst)
+	var add func(string)
+	add = func(p string) {
+		if p == "" {
+			return
 		}
+		if _, ok := seen[p]; ok {
+			return
+		}
+		seen[p] = struct{}{}
+		ordered = append(ordered, p)
+
+		target, err := os.Readlink(p)
+		if err == nil {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(p), target)
+			}
+			add(target)
+			return
+		}
+
+		deps, err := ldd.FList(p)
+		if err != nil {
+			WarningLogger.Printf("ldd failed, but continue: %s: %s\n", p, err)
+			return
+		}
+		for _, dep := range deps {
+			add(dep)
+		}
+	}
+
+	add(src)
+	return ordered
+}
+
+func copyBinary(src, dst string) {
+	for _, name := range dependencyClosure(src) {
+		copyFileEasy(name, dst)
 	}
 }
 

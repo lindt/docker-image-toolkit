@@ -37,7 +37,7 @@ Yes, partly. First they are difficult to use and for example the distroless pyth
 ## Manual solution (ugly)
 
 ```Dockerfile
-FROM ubuntu:20.04
+FROM ubuntu:24.04
 
 # install everything needed for your app
 RUN apt-get install -y my-binary-to-use
@@ -57,7 +57,7 @@ COPY my-awesome-app /my-awesome-app
 The idea now is to combine these two approaches. Take your app. Do not mind if it is a static binary or not and copy everything it needs to a empty docker image.
 
 ```Dockerfile
-FROM ubuntu:20.04 as development # need to name the first layer
+FROM ubuntu:24.04 AS development # need to name the first layer
 
 # install everything needed for your app
 RUN apt-get install -y my-binary-to-use

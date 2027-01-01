@@ -6,7 +6,7 @@ Feature: Export Archives
   Scenario: simple build
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo '#!/bin/sh' > /my_command && chmod +x /my_command
 
@@ -28,7 +28,7 @@ Feature: Export Archives
   Scenario: ldd2
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 

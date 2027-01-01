@@ -8,7 +8,7 @@ Feature: Export Configuration
   Scenario: files
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN touch /my_file
 
@@ -28,7 +28,7 @@ Feature: Export Configuration
   Scenario: folders
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN mkdir -p /my_folder
 
@@ -48,7 +48,7 @@ Feature: Export Configuration
   Scenario: recursive
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN mkdir -p /my_folder && touch /my_folder/my_file
 
@@ -68,7 +68,7 @@ Feature: Export Configuration
   Scenario: files in sub folders
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN mkdir -p /my_folder && touch /my_folder/my_file
 

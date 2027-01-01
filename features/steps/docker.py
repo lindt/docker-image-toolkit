@@ -1,6 +1,6 @@
 from behave import given, when, then
 from difflib import ndiff
-from subprocess import check_call, check_output, DEVNULL, Popen, PIPE
+from subprocess import check_call, check_output, DEVNULL, Popen, PIPE, run
 from glob import glob
 import os.path
 import os
@@ -16,7 +16,7 @@ def execute(context, command):
             '--rm',
             '-v',
             f'{os.getcwd()}/build/docker-image-toolkit:/bin/docker-image-toolkit',
-            'alpine',
+            'alpine:3.25',
         ]
         + command.split(' '),
         encoding='utf-8',
@@ -54,11 +54,21 @@ def create_dockerfile(context):
 def build_docker_image(context):
     check_call(["cp", "-r", "src", "build"])
 
-    check_call(
-        ["docker", "build", "--file=build/Dockerfile", "-t=docker-image-toolkit", "build"],
-        stdout=PIPE if 'verbose' in os.environ else DEVNULL,
-        stderr=PIPE if "verbose" in os.environ else DEVNULL,
+    completed = run(
+        [
+            "docker",
+            "build",
+            "--file=build/Dockerfile",
+            "-t=docker-image-toolkit",
+            "build",
+        ],
+        stdout=PIPE,
+        stderr=PIPE,
+        text=True,
+        errors="replace",
     )
+    if completed.returncode != 0:
+        raise AssertionError(completed.stdout + completed.stderr)
 
 
 @given("it needs {size} MB")
@@ -96,7 +106,10 @@ def instantiate_in_background(context):
     except:
         ...
     context.process = Popen(
-        ["docker", "run", "--rm", "--name=docker-image-toolkit"] + options + ["docker-image-toolkit"] + command,
+        ["docker", "run", "--rm", "--name=docker-image-toolkit"]
+        + options
+        + ["docker-image-toolkit"]
+        + command,
         stdout=PIPE if 'verbose' in os.environ else DEVNULL,
         stderr=PIPE if 'verbose' in os.environ else DEVNULL,
     )
@@ -114,8 +127,10 @@ def check_output_of_command(context, command):
 @then("it contains the following files")
 @then("the image contains the following files")
 def check_files(context):
-    actual = sort_lines(export_files())
-    expected = sort_lines(context.text.strip())
+    actual = sort_lines(canonical_arch(export_files()))
+    expected = sort_lines(canonical_arch(context.text.strip()))
+    actual = "\n".join(dict.fromkeys(actual.splitlines()))
+    expected = "\n".join(dict.fromkeys(expected.splitlines()))
     if '...' in context.text:
         # use regex
         print(expected.replace('.', '\\.').replace('-', '\\-').replace('...', '.*'))
@@ -142,7 +157,10 @@ def check_files(context):
 @then('instantiating the image with command «{command}» results in')
 def check_output_of_docker(context, command):
     out = (
-        check_output(["docker", "run", "--rm", "docker-image-toolkit"] + command.split(" "))
+        check_output(
+            ["docker", "run", "--rm", "docker-image-toolkit"]
+            + command.split(" ")
+        )
         .decode("utf-8")
         .strip()
     )  # TODO: shlex
@@ -163,7 +181,7 @@ def ensure_files(context, amount):
 def get_base_line():
     check_call(['mkdir', '-p', 'build'])
     with open('build/Dockerfile', 'w', encoding='utf-8') as file:
-        file.write('FROM alpine')
+        file.write('FROM alpine:3.25')
     check_call(
         ['docker', 'build', '--file=build/Dockerfile', '--tag=scratch-base', 'build']
     )
@@ -224,3 +242,18 @@ def export_files(destination='build/export', image='docker-image-toolkit'):
 
 def sort_lines(value):
     return '\n'.join(sorted(value.splitlines()))
+
+
+def canonical_arch(value):
+    """Rewrite arm64 paths so expectations can stay in the amd64 form used by CI."""
+    value = value.replace("ld-musl-aarch64.so.1", "ld-musl-x86_64.so.1")
+    value = value.replace("aarch64-linux-gnu", "x86_64-linux-gnu")
+    value = value.replace("ld-linux-aarch64.so.1", "ld-linux-x86-64.so.2")
+    value = value.replace("lib/ld-linux-x86-64.so.2", "lib64/ld-linux-x86-64.so.2")
+    value = value.replace(
+        "cpython-314-aarch64-linux-musl", "cpython-314-x86_64-linux-musl"
+    )
+    value = value.replace(
+        "cpython-314-aarch64-linux-gnu", "cpython-314-x86_64-linux-gnu"
+    )
+    return value

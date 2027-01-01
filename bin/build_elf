@@ -1,5 +1,13 @@
 #!/bin/bash
 set -e
 
-./bin/patch_strace
-GOOS=linux GOARCH=amd64 bin/build
+case "$(uname -m)" in
+  x86_64) goarch=amd64 ;;
+  aarch64 | arm64) goarch=arm64 ;;
+  *)
+    echo "unsupported architecture: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+
+GOOS=linux GOARCH="${goarch}" bin/build

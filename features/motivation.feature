@@ -9,19 +9,19 @@ Feature: Motivation
   Scenario: simple build
     Given created a Docker build description like this
       """
-      FROM alpine:3.15.0 as development
+      FROM alpine:3.25 as development
 
       CMD ["/bin/echo", "hello"]
       """
     When I built this docker image
-    Then it contains 367 files
-    And it needs 5.6 MB
+    Then it contains 375 files
+    And it needs 8.5 MB
 
   @skip
   Scenario: minimized build
     Given created a Docker build description like this
       """
-      FROM alpine:3.15.0 as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 
@@ -41,7 +41,7 @@ Feature: Motivation
       lib/ld-musl-x86_64.so.1
       """
     And it contains 4 files
-    And it needs 1.4 MB
+    And it needs 1.6 MB
     And instantiating the image with command «echo test» results in
       """
       test

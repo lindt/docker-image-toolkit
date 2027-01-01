@@ -6,7 +6,7 @@ Feature: Report Unused
   Scenario: standard
     Given created a Docker build description like this
       """
-      FROM alpine
+      FROM alpine:3.25
 
       # FIXME: replace python3 by a static docker-image-toolkit binary
       RUN apk add python3 strace

@@ -6,7 +6,7 @@ Feature: Export Binary Compression
   Scenario: simple build
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       RUN echo '#!/bin/sh' > /my_command && chmod +x /my_command
 
@@ -28,7 +28,7 @@ Feature: Export Binary Compression
   Scenario: linked binaries
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 
@@ -51,7 +51,7 @@ Feature: Export Binary Compression
   Scenario: more linked binaries
     Given created a Docker build description like this
       """
-      FROM alpine as development
+      FROM alpine:3.25 as development
 
       COPY docker-image-toolkit /docker-image-toolkit
 

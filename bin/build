@@ -1,7 +1,8 @@
 #!/bin/bash
 set -e
 
-./bin/patch_strace
-(cd src && CGO_ENABLED=0 go build -a --ldflags '-extldflags "-static"'  )
 mkdir -p build
-mv src/docker-image-toolkit build/docker-image-toolkit
+(
+  cd src
+  CGO_ENABLED=0 go build -trimpath -ldflags '-extldflags "-static"' -o ../build/docker-image-toolkit .
+)
