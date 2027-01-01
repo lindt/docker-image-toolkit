@@ -7,11 +7,22 @@ import os
 import re
 
 
+def _host_platform():
+    machine = os.uname().machine
+    if machine in ('aarch64', 'arm64'):
+        return 'linux/arm64'
+    if machine == 'x86_64':
+        return 'linux/amd64'
+    raise AssertionError(f'unsupported architecture {machine}')
+
+
 def _toolkit_command(command):
     return [
         'docker',
         'run',
         '--rm',
+        '--platform',
+        _host_platform(),
         '-v',
         f'{os.getcwd()}/build/docker-image-toolkit:/bin/docker-image-toolkit',
         'alpine:3.25',
@@ -32,7 +43,11 @@ def execute_failing(context, command):
         text=True,
     )
     assert completed.returncode != 0, completed.stdout + completed.stderr
-    context.result = completed.stderr.strip()
+    # Docker prints pull progress around the toolkit's own error line.
+    errors = [
+        line for line in completed.stderr.splitlines() if line.startswith("Error:")
+    ]
+    context.result = "\n".join(errors)
 
 
 @then('I get')
@@ -203,13 +218,11 @@ def check_files(context):
 
 @then('instantiating the image with command «{command}» results in')
 def check_output_of_docker(context, command):
-    out = (
+    out = canonical_arch(
         check_output(
             ["docker", "run", "--rm", "docker-image-toolkit"] + command.split(" ")
-        )
-        .decode("utf-8")
-        .strip()
-    )  # TODO: shlex
+        ).decode("utf-8")
+    ).strip()  # TODO: shlex
     assert out == context.text.strip(), f"{out} does not match {context.text}"
 
 
@@ -273,17 +286,24 @@ def export_files(destination='build/export', image='docker-image-toolkit'):
         .decode("utf-8")
         .strip()
     )
-    check_call(["rm", "-rf", destination])
-    check_call(["mkdir", "-p", destination])
+    try:
+        check_call(["rm", "-rf", destination])
+        check_call(["mkdir", "-p", destination])
 
-    check_call(["docker", "export", container, "-o", f"build/{image}.tar"])
-    check_call(["tar", "xf", f"build/{image}.tar", "-C", destination])
-    lena = len(f"{destination}/")
-    return "\n".join(
-        file[lena:]
-        for file in glob(f"{destination}/**", recursive=True)
-        if not is_system_file(file) and not os.path.isdir(file)
-    ).strip()
+        check_call(["docker", "export", container, "-o", f"build/{image}.tar"])
+        check_call(["tar", "xf", f"build/{image}.tar", "-C", destination])
+        lena = len(f"{destination}/")
+        return "\n".join(
+            file[lena:]
+            for file in glob(f"{destination}/**", recursive=True)
+            if not is_system_file(file) and not os.path.isdir(file)
+        ).strip()
+    finally:
+        check_call(
+            ["docker", "rm", "-f", container],
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+        )
 
 
 def sort_lines(value):

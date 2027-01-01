@@ -21,6 +21,7 @@ Feature: Help
         export      Copy the files a command needs
         help        Help about any command
         unused      List files a command did not use
+        validate    Prove the minimized filesystem still runs
 
       Flags:
         -h, --help   help for docker-image-toolkit
@@ -50,4 +51,23 @@ Feature: Help
             --path string          directory that receives the minimized filesystem (default "/export")
             --probe stringArray    shell command to run while tracing, for servers
             --verbose              log every file copied
+      """
+
+  Scenario: validate
+    When I execute «docker-image-toolkit validate --help»
+    Then I get
+      """
+      Print the files in --path, then certificates, zoneinfo, locales, and
+      templates that were not copied. Run the command inside --path, which is
+      the filesystem the scratch image will contain.
+
+      Usage:
+        docker-image-toolkit validate [flags] -- command [arguments]
+
+      Examples:
+        docker-image-toolkit validate --path /export -- /usr/bin/my-program
+
+      Flags:
+        -h, --help          help for validate
+            --path string   minimized filesystem that export wrote (default "/export")
       """

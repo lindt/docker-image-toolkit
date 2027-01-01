@@ -20,6 +20,19 @@ docker run --rm hello-min hello
 
 `docker run` prints `hello`.
 
+## Publish linux/amd64 and linux/arm64
+
+`ptrace` works only when the toolkit runs on the same architecture as the stage. Build the amd64 image on an amd64 runner and the arm64 image on an arm64 runner, then publish one manifest list. A single `docker buildx build --platform linux/amd64,linux/arm64` emulates the foreign stage: the binary starts, and the trace hangs or copies the wrong files. The toolkit exits instead and names the runners to use.
+
+[`examples/multiarch/Dockerfile`](examples/multiarch/Dockerfile) compiles the toolkit for `$TARGETARCH` on the builder, then traces inside the target stage. [`examples/multiarch/github-actions.yml`](examples/multiarch/github-actions.yml) runs that file on `ubuntu-24.04` and `ubuntu-24.04-arm` and joins the two digests.
+
+On each machine the build is one platform:
+
+```bash
+docker buildx build --platform linux/amd64 -f examples/multiarch/Dockerfile -t my-app:amd64 --load .
+docker buildx build --platform linux/arm64 -f examples/multiarch/Dockerfile -t my-app:arm64 --load .
+```
+
 ## Use it in an image
 
 Build the toolkit, then copy `build/docker-image-toolkit` into the image you want to shrink.
@@ -33,6 +46,7 @@ RUN apt-get update \
 
 COPY docker-image-toolkit /docker-image-toolkit
 RUN /docker-image-toolkit export --path=/export -- /usr/bin/my-program
+RUN /docker-image-toolkit validate --path=/export -- /usr/bin/my-program
 
 FROM scratch
 COPY --from=development /export /
@@ -84,12 +98,22 @@ docker-image-toolkit unused --within /app -- /start.sh
 
 Runs the command and prints files under `--within` that it did not open. The command's own output is printed first.
 
+### validate
+
+```text
+docker-image-toolkit validate --path /export -- /usr/bin/my-program
+```
+
+Prints every file in `--path`, then the certificates, zoneinfo, locales, and templates that exist on the system and were not copied. It then runs the command inside `--path`. That directory is what the scratch image contains, so a command that exits 0 is the probe the build keeps. The build fails when the probe does not, and the error tells you to pass `--config` on export for a path the next request needs.
+
+`unused` still answers "what under this one directory was never opened". `validate` answers the report you keep: these paths were copied, these were not, and this probe passed.
+
 ## Requirements
 
 - Docker
 - Go 1.24, to build the toolkit
 
-`bin/build_elf` writes a static Linux binary at `build/docker-image-toolkit` for the architecture of the machine you run it on. Tracing uses `ptrace`, so that binary has to match the image stage that runs it.
+`bin/build_elf` writes a static Linux binary at `build/docker-image-toolkit` for the architecture of the machine you run it on. That binary has to match the stage that runs it. Publishing both architectures is described above.
 
 ## Development
 

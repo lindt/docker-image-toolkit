@@ -288,6 +288,9 @@ func traceCommand(command []string, forwardOutput bool) error {
 	if err != nil {
 		return fmt.Errorf("could not find %q. Pass a command that exists after --", command[0])
 	}
+	if err := rejectForeignTrace(path); err != nil {
+		return err
+	}
 	appendBinary(path)
 	includeShebang(path)
 	cmd := exec.Command(command[0], command[1:]...)

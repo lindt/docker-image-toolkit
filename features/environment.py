@@ -1,4 +1,4 @@
-from subprocess import check_call
+from subprocess import DEVNULL, check_call, run
 
 
 def before_scenario(context, _):
@@ -7,5 +7,14 @@ def before_scenario(context, _):
 
 
 def after_scenario(context, _):
-    if "process" in context and context.process:
-        context.process.kill()
+    process = getattr(context, "process", None)
+    if process is not None and process.poll() is None:
+        process.kill()
+        process.wait()
+    # A background server is started with --name and may outlive the client.
+    run(
+        ["docker", "rm", "-f", "docker-image-toolkit"],
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+        check=False,
+    )
