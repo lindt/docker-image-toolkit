@@ -13,7 +13,8 @@ function dockerlint {
 }
 
 mkdir -p build/flake8 && cat > build/flake8/Dockerfile << EOF
-FROM python:3-alpine
+# flake8 3.9.2 calls entry_points().get(), which Python 3.10 and later removed.
+FROM python:3.9-alpine
 
 RUN pip install \
   flake8==3.9.2 \
@@ -36,7 +37,7 @@ docker build --file build/flake8/Dockerfile --tag flake8 --quiet build/flake8 &>
 # TODO: PIE789
 docker run --rm --user $UID -v $(pwd):/work --net=none -w /work flake8 \
   --ignore=A001,A002,A003,B001,B008,B011,B901,C101,C408,C812,D100,D101,D102,D103,D104,D107,E501,E722,E731,EXE002,I201,PIE786,PIE789,PIE798,S101,S108,S301,S311,S403,S404,S603,S605,S607,S608,W503 \
-  $(find */ -name '*.py' | cut -d '/' -f 1 | uniq)
+  $(find */ -name '*.py' -not -path 'build/*' | cut -d '/' -f 1 | uniq)
 
 # TODO
 #./dev pylint \

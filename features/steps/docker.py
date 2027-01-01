@@ -252,7 +252,6 @@ def canonical_arch(value):
     value = value.replace(
         "cpython-314-aarch64-linux-musl", "cpython-314-x86_64-linux-musl"
     )
-    value = value.replace(
+    return value.replace(
         "cpython-314-aarch64-linux-gnu", "cpython-314-x86_64-linux-gnu"
     )
-    return value
