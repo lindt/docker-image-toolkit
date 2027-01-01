@@ -118,10 +118,17 @@ def instantiate_in_background(context):
     time.sleep(1)
 
 
+def _normalized(value):
+    # Gherkin formatters strip trailing whitespace, and some pages keep it.
+    return "\n".join(line.rstrip() for line in value.strip().splitlines())
+
+
 @then('running «{command}» results in')
 def check_output_of_command(context, command):
-    out = check_output(command.split(" ")).decode("utf-8").strip()  # TODO: shlex
-    assert out == context.text.strip(), f"{out} does not match {context.text}"
+    out = check_output(command.split(" ")).decode("utf-8")  # TODO: shlex
+    assert _normalized(out) == _normalized(
+        context.text
+    ), f"{out} does not match {context.text}"
 
 
 @then("it contains the following files")

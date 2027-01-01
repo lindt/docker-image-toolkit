@@ -2,7 +2,7 @@
 Feature: Java
 
   # ubuntu, debian, redhat, ...
-  @disableTooLongStep @skip
+  @disableTooLongStep
   Scenario: standard
     Given created a Docker build description like this
       """
@@ -47,9 +47,9 @@ Feature: Java
       usr/lib/jvm/java-25-openjdk/lib/libjli.so
       usr/lib/jvm/java-25-openjdk/lib/libnet.so
       usr/lib/jvm/java-25-openjdk/lib/libnio.so
-      usr/lib/jvm/java-25-openjdk/lib/libverify.so
       usr/lib/jvm/java-25-openjdk/lib/libzip.so
       usr/lib/jvm/java-25-openjdk/lib/modules
+      usr/lib/jvm/java-25-openjdk/lib/server/classes.jsa
       usr/lib/jvm/java-25-openjdk/lib/server/libjvm.so
       usr/lib/libz.so.1
       usr/lib/libz.so.1.4

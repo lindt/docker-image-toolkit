@@ -20,6 +20,7 @@ Feature: Help
         completion  Generate the autocompletion script for the specified shell
         export      Copy the files a command needs
         help        Help about any command
+        unused      List files a command did not use
 
       Flags:
         -h, --help   help for docker-image-toolkit

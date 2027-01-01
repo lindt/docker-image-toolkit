@@ -1,7 +1,7 @@
 @disableMissingFeatureDescription
 Feature: NGINX
 
-  @disableUnknownVariable @skip
+  @disableUnknownVariable
   Scenario: Usage
     Given created a Docker build description like this
       """
@@ -25,8 +25,8 @@ Feature: NGINX
       """
     When I build this docker image
     Then instantiating this image in the background with
-      | options                                                                     |
-      | -p=8080:80 --tmpfs=/var/cache/nginx --tmpfs=/var/log/nginx --tmpfs=/var/run |
+      | options                                                                 |
+      | -p=8080:80 --tmpfs=/var/cache/nginx --tmpfs=/var/log/nginx --tmpfs=/run |
     Then the image contains the following files
       """
       lib/ld-musl-x86_64.so.1

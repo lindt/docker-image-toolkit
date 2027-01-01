@@ -5,7 +5,6 @@ Feature: Motivation
   I want to see the difference between a normal image and a minimized image
   so that I can decide if this is useful in my project
 
-  @skip
   Scenario: simple build
     Given created a Docker build description like this
       """
@@ -13,11 +12,10 @@ Feature: Motivation
 
       CMD ["/bin/echo", "hello"]
       """
-    When I built this docker image
+    When I build this docker image
     Then it contains 375 files
     And it needs 8.5 MB
 
-  @skip
   Scenario: minimized build
     Given created a Docker build description like this
       """

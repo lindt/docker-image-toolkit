@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/u-root/u-root/pkg/ldd"
@@ -31,6 +32,7 @@ var configs []string
 var verbose bool = false
 var seenBinaries = map[string]struct{}{}
 var seenConfigs = map[string]struct{}{}
+var tracedPIDs sync.Map
 
 var InfoLogger *log.Logger = log.New(os.Stderr, "INFO: ", log.Ldate|log.Ltime)
 var WarningLogger *log.Logger = log.New(os.Stderr, "WARNING: ", log.Ldate|log.Ltime)
@@ -55,6 +57,11 @@ func CopyRecursive(src, dst string) (err error) {
 		InfoLogger.Printf("huhu: %s\n", sfi)
 	}
 	if err != nil {
+		// A traced command can create a file and delete it before we copy,
+		// for example the JVM hsperfdata file.
+		if os.IsNotExist(err) {
+			return nil
+		}
 		panic(fmt.Sprintf("cannot copy %s. %s", src, err))
 	}
 	target := filepath.Join(dst, src)
@@ -169,9 +176,10 @@ func exeee(cmd *cobra.Command, args []string) {
 
 			var wg sync.WaitGroup
 			wg.Add(1)
+			clearTracedPIDs()
 			go func() {
 				defer wg.Done()
-				traceCommand(command)
+				traceCommand(command, false)
 			}()
 			if probe != "" {
 				cmd := exec.Command("/bin/sh", "-c", probe)
@@ -184,7 +192,9 @@ func exeee(cmd *cobra.Command, args []string) {
 					InfoLogger.Printf("probe exited: %v\n", err)
 				}
 			}
-			wg.Wait()
+			// A probe exercises a long-running server. Once it finishes, give
+			// the server a moment to exit on its own, then stop it so export can finish.
+			waitForTrace(&wg, probe != "")
 		}
 	}
 
@@ -201,7 +211,46 @@ func exeee(cmd *cobra.Command, args []string) {
 	}
 }
 
-func traceCommand(command []string) error {
+func waitForTrace(wg *sync.WaitGroup, stopIfStuck bool) {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	if !stopIfStuck {
+		<-done
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		stopTracedProcesses()
+		<-done
+	}
+}
+
+func clearTracedPIDs() {
+	tracedPIDs.Range(func(key, _ any) bool {
+		tracedPIDs.Delete(key)
+		return true
+	})
+}
+
+func stopTracedProcesses() {
+	tracedPIDs.Range(func(key, _ any) bool {
+		pid, ok := key.(int)
+		if !ok || pid <= 0 {
+			return true
+		}
+		// The tracee is usually stopped inside ptrace. SIGTERM stays queued
+		// until the tracer continues it, so kill the task directly.
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		return true
+	})
+}
+
+func traceCommand(command []string, forwardOutput bool) error {
 	if verbose {
 		InfoLogger.Printf("execute %v\n", strings.Join(command, " "))
 	}
@@ -212,13 +261,16 @@ func traceCommand(command []string) error {
 	appendBinary(path)
 	includeShebang(path)
 	cmd := exec.Command(command[0], command[1:]...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	cmd.Stdin = os.Stdin
-	if verbose {
+	if verbose || forwardOutput {
 		cmd.Stderr = os.Stderr
 		cmd.Stdout = os.Stdout
 	}
-	runAndCollectTrace(cmd)
+	if err := runAndCollectTrace(cmd); err != nil {
+		panic(fmt.Sprintf("Trace exited with error: %v", err))
+	}
 	return nil
 }
 
@@ -343,6 +395,12 @@ func isDirectory(val uint64) bool {
 // and short-lived paths may already have disappeared.
 func RecordSysCallTraces() strace.EventCallback {
 	return func(t strace.Task, record *strace.TraceRecord) error {
+		if record.PID > 0 {
+			tracedPIDs.Store(record.PID, struct{}{})
+		}
+		if record.NewChild != nil && record.NewChild.PID > 0 {
+			tracedPIDs.Store(record.NewChild.PID, struct{}{})
+		}
 		if record.Syscall == nil {
 			return nil
 		}
@@ -452,32 +510,13 @@ func rememberFile(path string) {
 	}
 }
 
-func runAndCollectTrace(cmd *exec.Cmd) []*strace.TraceRecord {
-	// Write strace logs to t.Logf.
+func runAndCollectTrace(cmd *exec.Cmd) error {
 	if verbose {
 		InfoLogger.Printf("running %v\n", cmd)
 	}
-	traceChan := make(chan *strace.TraceRecord)
-	done := make(chan error, 1)
-
-	go func() {
-		done <- strace.Trace(cmd, RecordSysCallTraces())
-		close(traceChan)
-	}()
-
-	var events []*strace.TraceRecord
-	for r := range traceChan {
-		events = append(events, r)
-	}
-
-	if err := <-done; err != nil {
-		if os.IsNotExist(err) {
-			panic(fmt.Sprintf("Trace exited with error -- did you compile the test programs? (cd ./test && make all): %v", err))
-		} else {
-			panic(fmt.Sprintf("Trace exited with error: %v", err))
-		}
-	}
-	return events
+	// Our loop, not u-root's Trace: a JVM clone can stop before its parent
+	// event is delivered, and wait(2) without __WALL misses those threads.
+	return traceCmd(cmd, RecordSysCallTraces())
 }
 
 // includeShebang copies the interpreter of a script. The kernel loads that

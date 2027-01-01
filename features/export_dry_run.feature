@@ -30,7 +30,6 @@ Feature: Export Dry Run
       my_command
       """
 
-  @skip
   Scenario: failing call
     Given created a Docker build description like this
       """
@@ -48,9 +47,8 @@ Feature: Export Dry Run
     Then it contains the following files
       """
       bin/busybox
-      bin/sh
+      bin/false
       lib/ld-musl-x86_64.so.1
-      my_command
       """
 
   Scenario: simple build «execve syscall»
