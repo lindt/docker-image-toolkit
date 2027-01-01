@@ -13,9 +13,15 @@ A base image is a whole Linux userspace so that one command can run. This toolki
 
 The Alpine counts ignore `/etc`, `/proc`, `/sys`, `/dev`, and directories. The nginx build is [the worked example](examples/nginx/README.md), including what a later request can still need.
 
+## Less for an intruder to use
+
+Someone who gets into the container can run whatever the image still contains. A normal base image contains a package manager, a compiler, extra shells, and a pile of utilities the program never executed. Those are the tools a break-in turns into a foothold.
+
+This image ships the files the traced run opened. Anything this run did not need is absent, so it cannot be misused. The program itself is still there, and so is a shell or helper that the program actually executed. `scan` names the risky leftovers: setuid and setgid binaries, world-writable paths, private keys, and unlocked accounts.
+
 ## Try it
 
-The example downloads [release 0.3.0](https://github.com/lindt/docker-image-toolkit/releases/tag/0.3.0) for the architecture you build and checks its SHA-256.
+The example copies the toolkit from [`ghcr.io/lindt/docker-image-toolkit:0.3.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit). That image is a manifest list: the build takes the binary that matches its architecture.
 
 ```bash
 docker build -f examples/echo/Dockerfile -t hello-min examples/echo
@@ -24,9 +30,30 @@ docker run --rm hello-min hello
 
 `docker run` prints `hello`.
 
+The same Dockerfile builds with Podman, Buildah, and nerdctl. Tracing does not talk to a daemon. The toolkit is a static Linux binary: it watches the command with `ptrace` and copies the files that command opens. `apply --from` and `--tag` then ask Docker, Podman, nerdctl, or Buildah to write the scratch image.
+
+```bash
+podman build -f examples/echo/Dockerfile -t hello-min examples/echo
+buildah bud -f examples/echo/Dockerfile -t hello-min examples/echo
+nerdctl build -f examples/echo/Dockerfile -t hello-min examples/echo
+```
+
+The build has to be allowed to trace its own child, on the architecture of the image. A seccomp profile or a cluster policy that blocks `ptrace` stops the trace.
+
 ## Put it in front of your program
 
-Download the binary that matches the image. `linux/amd64` and `linux/arm64` are published for 0.3.0. `apply` copies what the command needs and prints the scratch stage in the build log. `validate` runs that command inside the copied tree, so a missing certificate or template fails the build while you can still fix it.
+One command writes the image. `--from` is the image that contains the program. `--tag` is the name to give the scratch image. Mount the builder socket so apply can build.
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  ghcr.io/lindt/docker-image-toolkit:0.3.0 \
+  apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program
+docker run --rm my-program:min
+```
+
+`linux/amd64` and `linux/arm64` are both in that image, and `:latest` tracks the 0.3.0 release. The command goes after `--`. Flags for the toolkit go before it. Run the command the way production will run it. A path this run never touches stays out of the image.
+
+A Dockerfile can do the same job when the program is installed in an earlier stage. Name that stage `development`. Without `--tag`, apply copies the files and prints the scratch stage, which is the second stage below.
 
 ```Dockerfile
 FROM ubuntu:24.04 AS development
@@ -35,10 +62,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends my-program \
  && rm -rf /var/lib/apt/lists/*
 
-ARG TARGETARCH
-ARG TOOLKIT_VERSION=0.3.0
-ADD https://github.com/lindt/docker-image-toolkit/releases/download/${TOOLKIT_VERSION}/docker-image-toolkit-${TOOLKIT_VERSION}-linux-${TARGETARCH} /docker-image-toolkit
-RUN chmod +x /docker-image-toolkit
+COPY --from=ghcr.io/lindt/docker-image-toolkit:0.3.0 /docker-image-toolkit /docker-image-toolkit
 RUN /docker-image-toolkit apply --path=/export -- /usr/bin/my-program
 RUN /docker-image-toolkit validate --path=/export -- /usr/bin/my-program
 
@@ -47,10 +71,6 @@ COPY --from=development /export /
 ENTRYPOINT ["/usr/bin/my-program"]
 ```
 
-Name that first stage `development`. The scratch stage printed by `apply` copies `/export` from it.
-
-The command goes after `--`. Flags for the toolkit go before it. Run the command the way production will run it. A path this run never touches stays out of the image.
-
 ```bash
 docker-image-toolkit apply --path /export \
   --binary /bin/sh \
@@ -58,15 +78,16 @@ docker-image-toolkit apply --path /export \
   -- /usr/bin/my-program
 ```
 
-For a server, `--probe` sends a request while the process is traced. The files that request opens are kept, and the server is stopped when the probe finishes.
+For a server, `--probe` sends a request while the process is traced and retries it until the command exits 0. The files that successful request opens are kept. `--runtime` also copies the certificate store, zoneinfo, and the libraries a later name lookup opens, when the image has them.
 
 ```bash
 docker-image-toolkit apply --path /export \
-  --probe 'curl --fail http://localhost' \
+  --runtime \
+  --probe 'curl --fail http://127.0.0.1/' \
   -- nginx -g 'daemon off;'
 ```
 
-Files opened only for writing are left out of the image. Their directories are printed as `volumes:`, created under `--path`, and added to the scratch stage as `VOLUME` lines. Mount them when you run the container. The nginx example needs tmpfs for its cache, logs, and pid file, and the build log names those directories.
+Files opened only for writing are left out of the image. Their directories become volumes on the image apply writes, and on the printed scratch stage when you omit `--tag`. Mount them when you run the container. The nginx example needs tmpfs for its cache, logs, and pid file.
 
 ## Know what you kept
 
@@ -80,7 +101,7 @@ A slim image people trust is one you can explain.
 
 ## Publish linux/amd64 and linux/arm64
 
-`ptrace` works when the toolkit and the image are the same architecture. Build the amd64 image on an amd64 machine and the arm64 image on an arm64 machine, then publish one manifest list. [`examples/multiarch/Dockerfile`](examples/multiarch/Dockerfile) downloads the 0.3.0 binary for `$TARGETARCH` and traces inside that stage. [`examples/multiarch/github-actions.yml`](examples/multiarch/github-actions.yml) runs the build on `ubuntu-24.04` and `ubuntu-24.04-arm`, then joins the two digests.
+`ptrace` works when the toolkit and the image are the same architecture. Build the amd64 image on an amd64 machine and the arm64 image on an arm64 machine, then publish one manifest list. [`examples/multiarch/Dockerfile`](examples/multiarch/Dockerfile) copies `ghcr.io/lindt/docker-image-toolkit:0.3.0` and traces inside that stage. [`examples/multiarch/github-actions.yml`](examples/multiarch/github-actions.yml) runs the build on `ubuntu-24.04` and `ubuntu-24.04-arm`, then joins the two digests.
 
 On one machine, build the architecture that machine is:
 
@@ -95,7 +116,7 @@ If the binary and the image disagree, or the stage is running under QEMU or Rose
 
 | Command | What it does |
 | --- | --- |
-| `apply -- /usr/bin/my-program` | Copy the files that command needs and print a scratch stage. |
+| `apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program` | Write a scratch image of that command. |
 | `export -- /usr/bin/my-program` | Copy those files into `--path` and print `volumes:`. |
 | `validate -- /usr/bin/my-program` | Show what was copied and left out, then run the command inside `--path`. |
 | `inspect --within /app -- /start.sh` | List unused files. A fully unused directory is one line. |
@@ -106,17 +127,20 @@ If the binary and the image disagree, or the stage is running under QEMU or Rose
 
 | Flag | Meaning |
 | --- | --- |
+| `--from` | Image that contains the command. Use with `--tag`. |
+| `--tag` | Name of the scratch image to write. |
 | `--path` | Directory that receives the minimized filesystem. Default: `/export`. |
 | `-b`, `--binary` | Executable to copy with its libraries. Repeat for each program. |
 | `-c`, `--config` | File or directory to copy unchanged. Repeat for each path. |
-| `--probe` | Shell command to run while tracing, for servers. |
+| `--probe` | Shell command to run while tracing. Retried until it exits 0. |
+| `--runtime` | Also copy certificates, zoneinfo, and name lookup files. |
 | `--verbose` | Log every file as it is copied. |
 
-A file is copied when the traced process executes it or opens it for reading, or when `--binary` or `--config` names it. Libraries loaded with `dlopen` are included, because the trace sees the open. Libraries that appear only in `ldd` of a binary you never run are not. `docker-image-toolkit <command> --help` prints the same flags.
+A file is copied when the traced process executes it or opens it for reading, or when `--binary`, `--config`, or `--runtime` names it. `--runtime` adds the certificate store, zoneinfo, and the name-lookup libraries. Libraries loaded with `dlopen` are included, because the trace sees the open. `docker-image-toolkit <command> --help` prints the same flags.
 
 ## Requirements
 
-Docker, for using the release binary.
+A builder that runs a Dockerfile on the image's own architecture: Docker, Podman, Buildah, or nerdctl. `apply --tag` needs that builder on `PATH`, or its socket mounted at `/var/run/docker.sock`.
 
 Go 1.24, for working on the toolkit. `bin/build_elf` writes a static Linux binary at `build/docker-image-toolkit` for the machine you run it on. That binary has to match the stage that runs it.
 

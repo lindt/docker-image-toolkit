@@ -17,7 +17,7 @@ Feature: Help
         docker-image-toolkit [command]
 
       Available Commands:
-        apply       Minimize a command and print a scratch stage
+        apply       Build a scratch image of a command
         completion  Generate the autocompletion script for the specified shell
         export      Copy the files a command needs
         help        Help about any command
@@ -39,6 +39,8 @@ Feature: Help
       Run a command and copy the binaries, libraries, and files it uses
       into --path. Copy that directory into a scratch image.
       A file opened only for writing is not copied. Its directory is printed as a volume.
+      --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
+      --probe is retried until it exits 0, so a server can finish starting.
 
       Usage:
         docker-image-toolkit export [flags] -- command [arguments]
@@ -53,7 +55,8 @@ Feature: Help
         -c, --config stringArray   file or directory to copy unchanged
         -h, --help                 help for export
             --path string          directory that receives the minimized filesystem (default "/export")
-            --probe stringArray    shell command to run while tracing, for servers
+            --probe stringArray    shell command to run while tracing, retried until it succeeds
+            --runtime              copy certificates, zoneinfo, and name lookup files
             --verbose              log every file copied
       """
 
@@ -80,22 +83,27 @@ Feature: Help
     When I execute «docker-image-toolkit apply --help»
     Then I get
       """
-      Run a command and copy the files it needs into --path, the same way
-      export does. Print a scratch stage whose ENTRYPOINT is that command.
-      Name the stage that runs apply "development".
+      Build a scratch image of the files a command needs.
+      Pass --from with the image that contains the command and --tag with the name to write.
+      Without those flags, copy the files into --path and print the scratch stage.
+      --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
+      --probe is retried until it exits 0, so a server can finish starting.
 
       Usage:
         docker-image-toolkit apply [flags] -- command [arguments]
 
       Examples:
-        docker-image-toolkit apply --path /export -- /usr/bin/my-program
+        docker-image-toolkit apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program
 
       Flags:
         -b, --binary stringArray   executable to copy with its libraries
         -c, --config stringArray   file or directory to copy unchanged
+            --from string          image that contains the command
         -h, --help                 help for apply
             --path string          directory that receives the minimized filesystem (default "/export")
-            --probe stringArray    shell command to run while tracing, for servers
+            --probe stringArray    shell command to run while tracing, retried until it succeeds
+            --runtime              copy certificates, zoneinfo, and name lookup files
+            --tag string           name of the image to write
             --verbose              log every file copied
       """
 

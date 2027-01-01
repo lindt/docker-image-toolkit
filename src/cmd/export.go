@@ -6,6 +6,7 @@ Copyright © 2025 Manitaro
 package cmd
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"log"
@@ -36,6 +37,7 @@ var seenConfigs = map[string]struct{}{}
 var seenReads = map[string]struct{}{}
 var seenWriteOnly = map[string]struct{}{}
 var suppressVolumeReport bool
+var includeRuntime bool
 var tracedPIDs sync.Map
 
 var InfoLogger *log.Logger = log.New(os.Stderr, "INFO: ", log.Ldate|log.Ltime)
@@ -47,7 +49,9 @@ var exportCmd = &cobra.Command{
 	Short: "Copy the files a command needs",
 	Long: `Run a command and copy the binaries, libraries, and files it uses
 into --path. Copy that directory into a scratch image.
-A file opened only for writing is not copied. Its directory is printed as a volume.`,
+A file opened only for writing is not copied. Its directory is printed as a volume.
+--runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
+--probe is retried until it exits 0, so a server can finish starting.`,
 	Example: `  docker-image-toolkit export --path /export -- /usr/bin/my-program
 
   docker-image-toolkit export --path /export --binary /bin/sh --config /etc/myapp -- /usr/bin/my-program`,
@@ -57,6 +61,10 @@ A file opened only for writing is not copied. Its directory is printed as a volu
 
 // traceGiveUp is how long a command may run without --probe before export stops it.
 var traceGiveUp = 30 * time.Second
+
+// probeGiveUp is how long --probe is retried while the server starts.
+var probeGiveUp = 30 * time.Second
+var probePause = 200 * time.Millisecond
 
 func CopyRecursive(src, dst string) (err error) {
 	sfi, err := os.Stat(src)
@@ -197,14 +205,10 @@ func exeee(args []string) error {
 			wg, errCh := startTrace(command, false)
 			stopped := false
 			if probe != "" {
-				probeCmd := exec.Command("/bin/sh", "-c", probe)
-				probeCmd.Stdout = os.Stdout
-				probeCmd.Stderr = os.Stderr
-				if verbose {
-					InfoLogger.Printf("starting probe: %v\n", probe)
-				}
-				if err := probeCmd.Run(); err != nil && verbose {
-					InfoLogger.Printf("probe exited: %v\n", err)
+				if err := runProbeUntilReady(probe); err != nil {
+					waitUntil(wg, 0)
+					<-errCh
+					return err
 				}
 				// A probe exercises a long-running server. Once it finishes, give
 				// the server a moment to exit on its own, then stop it so export can finish.
@@ -223,6 +227,9 @@ func exeee(args []string) error {
 	}
 
 	dropWriteOnlyCopies(requested)
+	if includeRuntime {
+		addRuntime()
+	}
 	for _, pp := range configs {
 		if err := CopyRecursive(pp, exportPath); err != nil {
 			return err
@@ -249,6 +256,32 @@ func startTrace(command []string, forwardOutput bool) (*sync.WaitGroup, <-chan e
 		errCh <- traceCommand(command, forwardOutput)
 	}()
 	return &wg, errCh
+}
+
+// runProbeUntilReady runs the probe until it exits 0. A server is often still
+// binding its port when the first attempt runs, and that attempt's files are
+// not the ones the next request opens.
+func runProbeUntilReady(probe string) error {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		return fmt.Errorf("cannot run the probe. This image has no /bin/sh. Pass --probe on an image that can run a shell command")
+	}
+	deadline := time.Now().Add(probeGiveUp)
+	var last bytes.Buffer
+	for {
+		last.Reset()
+		cmd := exec.Command("/bin/sh", "-c", probe)
+		cmd.Stdout = &last
+		cmd.Stderr = &last
+		err := cmd.Run()
+		if err == nil {
+			_, _ = os.Stdout.Write(last.Bytes())
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("probe did not succeed. Pass --probe with a command that exits 0 once the server is up, for example --probe 'curl --fail http://127.0.0.1/'")
+		}
+		time.Sleep(probePause)
+	}
 }
 
 // waitUntil waits for the trace to finish. After limit it stops the traced
@@ -797,6 +830,7 @@ func init() {
 	exportCmd.PersistentFlags().StringVar(&exportPath, "path", "/export", "directory that receives the minimized filesystem")
 	exportCmd.PersistentFlags().StringArrayVarP(&binaries, "binary", "b", binaries, "executable to copy with its libraries")
 	exportCmd.PersistentFlags().StringArrayVarP(&configs, "config", "c", configs, "file or directory to copy unchanged")
-	exportCmd.PersistentFlags().StringArrayVarP(&probes, "probe", "", probes, "shell command to run while tracing, for servers")
+	exportCmd.PersistentFlags().StringArrayVarP(&probes, "probe", "", probes, "shell command to run while tracing, retried until it succeeds")
+	exportCmd.PersistentFlags().BoolVar(&includeRuntime, "runtime", false, "copy certificates, zoneinfo, and name lookup files")
 	exportCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "", false, "log every file copied")
 }

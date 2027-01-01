@@ -28,6 +28,11 @@ func isolateExport(t *testing.T) {
 	oldSeenWriteOnly := seenWriteOnly
 	oldSuppress := suppressVolumeReport
 	oldGiveUp := traceGiveUp
+	oldTag := applyTag
+	oldFrom := applyFrom
+	oldRuntime := includeRuntime
+	oldProbeGiveUp := probeGiveUp
+	oldProbePause := probePause
 	t.Cleanup(func() {
 		exportPath = oldPath
 		binaries = oldBinaries
@@ -40,6 +45,11 @@ func isolateExport(t *testing.T) {
 		seenWriteOnly = oldSeenWriteOnly
 		suppressVolumeReport = oldSuppress
 		traceGiveUp = oldGiveUp
+		applyTag = oldTag
+		applyFrom = oldFrom
+		includeRuntime = oldRuntime
+		probeGiveUp = oldProbeGiveUp
+		probePause = oldProbePause
 	})
 	exportPath = t.TempDir()
 	binaries = nil
@@ -51,6 +61,83 @@ func isolateExport(t *testing.T) {
 	seenReads = map[string]struct{}{}
 	seenWriteOnly = map[string]struct{}{}
 	suppressVolumeReport = false
+	applyTag = ""
+	applyFrom = ""
+	includeRuntime = false
+}
+
+func TestRuntimePaths(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("etc/ssl/certs/ca-certificates.crt", "cert")
+	write("usr/share/zoneinfo/Etc/UTC", "zone")
+	write("etc/nsswitch.conf", "hosts: files dns\n")
+	write("lib/x86_64-linux-gnu/libnss_dns.so.2", "lib")
+	files := strings.Join(runtimeFiles(root), "\n")
+	for _, want := range []string{
+		filepath.Join(root, "etc", "ssl", "certs"),
+		filepath.Join(root, "usr", "share", "zoneinfo"),
+		filepath.Join(root, "etc", "nsswitch.conf"),
+	} {
+		if !strings.Contains(files, want) {
+			t.Fatalf("files = %s, missing %s", files, want)
+		}
+	}
+	libs := runtimeLibraries(root)
+	if len(libs) != 1 || !strings.HasSuffix(libs[0], "libnss_dns.so.2") {
+		t.Fatalf("libs = %v", libs)
+	}
+}
+
+func TestRuntimeCopiesInstalledFiles(t *testing.T) {
+	if _, err := os.Stat("/etc/hosts"); err != nil {
+		t.Skip("no /etc/hosts")
+	}
+	isolateExport(t)
+	includeRuntime = true
+	if err := exeee([]string{"/bin/echo", "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(exportPath, "etc", "hosts")
+	if _, err := os.Stat(copied); err != nil {
+		t.Fatalf("hosts was not copied: %v", err)
+	}
+}
+
+func TestProbeRetriesUntilReady(t *testing.T) {
+	probeGiveUp = 2 * time.Second
+	probePause = time.Millisecond
+	t.Cleanup(func() {
+		probeGiveUp = 30 * time.Second
+		probePause = 200 * time.Millisecond
+	})
+	marker := filepath.Join(t.TempDir(), "ready")
+	script := "if [ ! -f " + marker + " ]; then touch " + marker + "; exit 1; fi"
+	if err := runProbeUntilReady(script); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProbeNamesWhatToPass(t *testing.T) {
+	probeGiveUp = 50 * time.Millisecond
+	probePause = time.Millisecond
+	t.Cleanup(func() {
+		probeGiveUp = 30 * time.Second
+		probePause = 200 * time.Millisecond
+	})
+	err := runProbeUntilReady("exit 1")
+	if err == nil || !strings.Contains(err.Error(), "Pass --probe") {
+		t.Fatalf("error = %v", err)
+	}
 }
 
 func TestMissingCommandNamesWhatToPass(t *testing.T) {

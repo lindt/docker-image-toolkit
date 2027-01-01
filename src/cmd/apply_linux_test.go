@@ -6,6 +6,10 @@ Copyright © 2025 Manitaro
 package cmd
 
 import (
+	"archive/tar"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -26,6 +30,87 @@ func TestApplyNamesWhatToPass(t *testing.T) {
 	err := runApply(nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "Pass the image command after --") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestApplyRequiresImageAndTag(t *testing.T) {
+	isolateExport(t)
+	applyTag = "hello-min"
+	err := runApply(nil, []string{"/bin/echo", "hello"})
+	if err == nil || !strings.Contains(err.Error(), "Pass --from") {
+		t.Fatalf("error = %v", err)
+	}
+	applyTag = ""
+	applyFrom = "alpine:3.25"
+	err = runApply(nil, []string{"/bin/echo", "hello"})
+	if err == nil || !strings.Contains(err.Error(), "Pass --tag") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestFinishDockerfiles(t *testing.T) {
+	dev := developmentDockerfile("alpine:3.25", []string{"/docker-image-toolkit", "export", "--path=/export", "--", "echo", "hello"})
+	if !strings.Contains(dev, "FROM alpine:3.25\n") || !strings.Contains(dev, `RUN ["/docker-image-toolkit", "export", "--path=/export", "--", "echo", "hello"]`) {
+		t.Fatalf("development = %q", dev)
+	}
+	scratch := scratchImageDockerfile([]string{"/bin/echo", "hello"}, []string{"/run"})
+	want := "FROM scratch\nCOPY root /\nENTRYPOINT [\"/bin/echo\"]\nCMD [\"hello\"]\nVOLUME [\"/run\"]\n"
+	if scratch != want {
+		t.Fatalf("scratch = %q", scratch)
+	}
+}
+
+func TestLocalizeSymlinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "bin", "busybox"), []byte("box"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/bin/busybox", filepath.Join(root, "bin", "echo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := localizeSymlinks(root); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Readlink(filepath.Join(root, "bin", "echo"))
+	if err != nil || got != "busybox" {
+		t.Fatalf("link = %q %v", got, err)
+	}
+	tarPath, err := tarDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(tarPath)
+	file, err := os.Open(tarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	tr := tar.NewReader(file)
+	var link string
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Name == "bin/echo" {
+			link = hdr.Linkname
+		}
+	}
+	if link != "busybox" {
+		t.Fatalf("archived link = %q", link)
+	}
+}
+
+func TestVolumesFromLog(t *testing.T) {
+	got := volumesFromLog("Step 1\nvolumes:\n/run\n/var/log/nginx\nSuccessfully built\n")
+	if strings.Join(got, "\n") != "/run\n/var/log/nginx" {
+		t.Fatalf("volumes = %v", got)
 	}
 }
 

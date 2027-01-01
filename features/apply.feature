@@ -33,3 +33,19 @@ Feature: Apply
       """
       Error: nothing to apply. Pass the image command after --, for example -- /usr/bin/my-program
       """
+
+  @disableTooLongStep
+  Scenario: tag without an image
+    When I execute «/bin/docker-image-toolkit apply --tag t -- /bin/true» and it fails
+    Then I get
+      """
+      Error: nothing to read. Pass --from with the image that contains the command, for example --from alpine:3.25
+      """
+
+  @disableTooLongStep
+  Scenario: image without a tag
+    When I execute «/bin/docker-image-toolkit apply --from alpine -- /bin/true» and it fails
+    Then I get
+      """
+      Error: nothing to name. Pass --tag with the name of the image to write, for example --tag my-program:min
+      """
