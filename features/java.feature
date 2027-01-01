@@ -129,7 +129,7 @@ Feature: Java
       COPY application.properties /src/src/main/resources/application.properties
 
       WORKDIR /src
-      RUN mvn -B -DskipTests package && cp target/app-1.0.jar /app.jar
+      RUN { mvn -B -DskipTests package || mvn -B -DskipTests package; } && cp target/app-1.0.jar /app.jar
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN /docker-image-toolkit export --path=/export -- java -jar /app.jar

@@ -2,7 +2,7 @@ Feature: Scan
 
   As a developer
   I want risky files in an image named
-  so that a setuid binary or a private key is not a surprise
+  so that a privileged binary or a private key is not a surprise
 
   @disableTooLongStep
   Scenario: risky files
