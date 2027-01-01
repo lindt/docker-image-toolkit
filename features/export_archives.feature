@@ -2,7 +2,6 @@ Feature: Export Archives
 
   warn on usage of archives in docker images
 
-  # TODO: check why /bin/busybox is copied
   Scenario: simple build
     Given created a Docker build description like this
       """

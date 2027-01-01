@@ -4,7 +4,6 @@ Feature: Export_Binary
   I want to specify binaries to be exported,
   so that I can add them when I know they are used during run time.
 
-  # TODO: check why /bin/busybox is copied
   Scenario: Simple
     Given created a Docker build description like this
       """

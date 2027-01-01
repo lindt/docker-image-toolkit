@@ -8,9 +8,7 @@ Feature: Report Unused
       """
       FROM alpine:3.25
 
-      # FIXME: replace python3 by a static docker-image-toolkit binary
-      RUN apk add python3 strace
-      COPY src/docker-image-toolkit.py /docker-image-toolkit
+      COPY docker-image-toolkit /docker-image-toolkit
       RUN echo "#!/bin/sh" > /start.sh \
        && echo "echo hello" >> /start.sh \
        && echo "sleep 5s" >> /start.sh \

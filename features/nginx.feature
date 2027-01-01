@@ -1,7 +1,6 @@
 @disableMissingFeatureDescription
 Feature: NGINX
 
-  # TODO: deal about /var/run/*.pid
   @disableUnknownVariable @skip
   Scenario: Usage
     Given created a Docker build description like this
@@ -11,7 +10,7 @@ Feature: NGINX
       RUN echo "#!/bin/sh" > /probe.sh \
        && echo "set -e" >> /probe.sh \
        && echo "sleep 1s" >> /probe.sh \
-       && echo "curl --fail http://localhost" >> probe.sh \
+       && echo "curl --fail http://localhost" >> /probe.sh \
        && chmod +x /probe.sh
 
       COPY docker-image-toolkit /docker-image-toolkit
@@ -39,7 +38,6 @@ Feature: NGINX
       usr/lib/libz.so.1.3.2
       usr/sbin/nginx
       usr/share/nginx/html/index.html
-      var/run/nginx.pid
       """
     Then running «curl -s http://localhost:8080» results in
       """

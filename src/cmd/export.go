@@ -95,10 +95,17 @@ func CopyFile(src, dst string) (err error) {
 		}
 	}
 	if err = os.Link(src, dst); err == nil {
-		return
+		return nil
 	}
-	err = copyFileContents(src, dst)
-	return
+	if err = copyFileContents(src, dst); err != nil {
+		return err
+	}
+	// A content copy does not keep the source mode. Overlay mounts reject
+	// the hardlink above, which would otherwise leave executables unrunnable.
+	if info, statErr := os.Stat(src); statErr == nil {
+		return os.Chmod(dst, info.Mode().Perm())
+	}
+	return nil
 }
 
 // copyFileContents copies the contents of the file named src to the file named
@@ -162,28 +169,20 @@ func exeee(cmd *cobra.Command, args []string) {
 
 			var wg sync.WaitGroup
 			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				traceCommand(command)
+			}()
 			if probe != "" {
-				go func() {
-					traceCommand(command)
-				}()
 				cmd := exec.Command("/bin/sh", "-c", probe)
 				cmd.Stdout = os.Stdout
 				cmd.Stderr = os.Stderr
 				if verbose {
 					InfoLogger.Printf("starting probe: %v\n", probe)
 				}
-				err := cmd.Run()
-				if err != nil {
-					// TODO: find out why wait sometimes returns error!?
-					panic(fmt.Sprintf("failed to wait for probe: %v cmd: %v cmd.ps: %v cmd.p: %v", err, cmd, cmd.ProcessState, cmd.Process))
+				if err := cmd.Run(); err != nil && verbose {
+					InfoLogger.Printf("probe exited: %v\n", err)
 				}
-
-				wg.Done()
-			} else {
-				go func() {
-					defer wg.Done()
-					traceCommand(command)
-				}()
 			}
 			wg.Wait()
 		}
@@ -211,6 +210,7 @@ func traceCommand(command []string) error {
 		panic(fmt.Sprintf("could not find binary %v", command[0]))
 	}
 	appendBinary(path)
+	includeShebang(path)
 	cmd := exec.Command(command[0], command[1:]...)
 
 	cmd.Stdin = os.Stdin
@@ -295,7 +295,9 @@ func Copy(srcFile, dstFile string) error {
 	if err != nil {
 		return err
 	}
-
+	if info, statErr := os.Stat(srcFile); statErr == nil {
+		return os.Chmod(dstFile, info.Mode().Perm())
+	}
 	return nil
 }
 
@@ -392,6 +394,7 @@ func recordExec(t strace.Task, record *strace.TraceRecord) {
 		return
 	}
 	appendBinary(path)
+	includeShebang(path)
 }
 
 func recordOpen(t strace.Task, record *strace.TraceRecord, pathArg, flagsArg int) {
@@ -422,7 +425,24 @@ func recordExistingFile(t strace.Task, record *strace.TraceRecord, pathArg int) 
 	rememberFile(resolveTracedPath(record.PID, path))
 }
 
+func ignoredExportPath(path string) bool {
+	base := filepath.Base(path)
+	if strings.HasSuffix(base, ".pyc") || strings.HasSuffix(base, ".pyo") {
+		return true
+	}
+	if strings.Contains(path, "/__pycache__/") {
+		return true
+	}
+	if strings.HasSuffix(base, ".pid") && (strings.HasPrefix(path, "/run/") || strings.HasPrefix(path, "/var/run/")) {
+		return true
+	}
+	return false
+}
+
 func rememberFile(path string) {
+	if ignoredExportPath(path) {
+		return
+	}
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return
@@ -458,6 +478,44 @@ func runAndCollectTrace(cmd *exec.Cmd) []*strace.TraceRecord {
 		}
 	}
 	return events
+}
+
+// includeShebang copies the interpreter of a script. The kernel loads that
+// interpreter without a second execve, so the trace never names it.
+func includeShebang(path string) {
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	buf := make([]byte, 256)
+	n, _ := file.Read(buf)
+	text := string(buf[:n])
+	if !strings.HasPrefix(text, "#!") {
+		return
+	}
+	line, _, _ := strings.Cut(text, "\n")
+	fields := strings.Fields(strings.TrimPrefix(line, "#!"))
+	if len(fields) == 0 {
+		return
+	}
+	appendBinary(resolveProgram(fields[0]))
+	if filepath.Base(fields[0]) == "env" && len(fields) > 1 {
+		appendBinary(resolveProgram(fields[1]))
+	}
+}
+
+func resolveProgram(program string) string {
+	if strings.Contains(program, "/") {
+		if abs, err := filepath.Abs(program); err == nil {
+			return abs
+		}
+		return program
+	}
+	if found, err := exec.LookPath(program); err == nil {
+		return found
+	}
+	return program
 }
 
 func appendBinary(path string) {

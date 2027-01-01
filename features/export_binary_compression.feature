@@ -2,7 +2,6 @@ Feature: Export Binary Compression
 
   compress and strip binaries
 
-  # TODO: check why /bin/busybox is copied
   Scenario: simple build
     Given created a Docker build description like this
       """

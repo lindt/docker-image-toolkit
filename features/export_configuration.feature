@@ -4,7 +4,6 @@ Feature: Export Configuration
   I want to export configuration,
   so that I can make sure it exists in the final image
 
-  # TODO: check why /bin/busybox is copied
   Scenario: files
     Given created a Docker build description like this
       """

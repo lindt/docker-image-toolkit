@@ -11,10 +11,7 @@ Feature: Dry Run
 
       COPY docker-image-toolkit /docker-image-toolkit
 
-      # TODO: remove binary
-      RUN /docker-image-toolkit export \
-        --binary /bin/sh \
-        --path=/export -- ./my_command
+      RUN /docker-image-toolkit export --path=/export -- ./my_command
 
       FROM scratch
       COPY --from=development /export /

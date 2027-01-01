@@ -5,8 +5,6 @@ Feature: Export Dry Run
   so that the images is minimized to exactly this command
 
   # TODO: ping example? libresolve
-  # TODO: probe!
-  # TODO: check why /bin/busybox is copied
   # TODO: segfault
   Scenario: simple build
     Given created a Docker build description like this
@@ -17,7 +15,6 @@ Feature: Export Dry Run
 
       COPY docker-image-toolkit /docker-image-toolkit
 
-      # TODO: remove binary
       RUN /docker-image-toolkit export --path=/export -- sh ./my_command
 
       FROM scratch
@@ -41,7 +38,6 @@ Feature: Export Dry Run
 
       COPY docker-image-toolkit /docker-image-toolkit
 
-      # TODO: remove binary
       RUN /docker-image-toolkit export --path=/export -- /bin/false
 
       FROM scratch
@@ -67,7 +63,6 @@ Feature: Export Dry Run
 
       COPY docker-image-toolkit /docker-image-toolkit
 
-      # TODO: remove binary
       RUN /docker-image-toolkit export --path=/export -- sh ./my_command
 
       FROM scratch
@@ -94,7 +89,6 @@ Feature: Export Dry Run
 
       COPY docker-image-toolkit /docker-image-toolkit
 
-      # TODO: remove binary
       RUN /docker-image-toolkit export \
         --path=/export -- ./my_command -- ./my_command2
 
@@ -105,8 +99,38 @@ Feature: Export Dry Run
     When I build this docker image
     Then it contains the following files
       """
+      bin/busybox
+      bin/sh
+      lib/ld-musl-x86_64.so.1
       my_command
       my_command2
+      """
+
+  Scenario: probe
+    Given created a Docker build description like this
+      """
+      FROM alpine:3.25 as development
+
+      RUN echo hello > /my_file
+
+      COPY docker-image-toolkit /docker-image-toolkit
+
+      RUN /docker-image-toolkit export --path=/export \
+        --probe "touch /request" -- \
+        sh -c 'while [ ! -f /request ]; do sleep 0.05; done; cat /my_file'
+
+      FROM scratch
+      COPY --from=development /export /
+      """
+    When I build this docker image
+    Then it contains the following files
+      """
+      bin/busybox
+      bin/cat
+      bin/sh
+      lib/ld-musl-x86_64.so.1
+      my_file
+      request
       """
 
   Scenario: follows exec
@@ -118,7 +142,6 @@ Feature: Export Dry Run
 
       COPY docker-image-toolkit /docker-image-toolkit
 
-      # TODO: remove binary
       RUN /docker-image-toolkit export --path=/export -- sh -c "cat /my_file"
 
       FROM scratch
@@ -161,7 +184,7 @@ Feature: Export Dry Run
         }
       }
       """
-    Given created a Docker build description like this
+    And created a Docker build description like this
       """
       FROM ubuntu:24.04 as development
 
@@ -209,6 +232,7 @@ Feature: Export Dry Run
       """
       bin/busybox
       bin/cat
+      bin/sh
       lib/ld-musl-x86_64.so.1
       my_command
       my_file
@@ -241,6 +265,7 @@ Feature: Export Dry Run
       """
       bin/busybox
       bin/cat
+      bin/sh
       lib/ld-musl-x86_64.so.1
       my_command
       forked_file

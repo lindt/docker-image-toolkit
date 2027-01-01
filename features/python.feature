@@ -2,7 +2,6 @@
 Feature: Python
 
   # ubuntu, debian, redhat, ...
-  # TODO: __pycache__ gets generated and then used.....should not add such files
   @disableTooLongStep
   Scenario: standard
     Given created a Docker build description like this
@@ -13,7 +12,6 @@ Feature: Python
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN export PYTHONDONTWRITEBYTECODE=1 && /docker-image-toolkit export --path=/export -- /usr/bin/python3.14 -B -c "print('hello')"
-      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
@@ -51,10 +49,7 @@ Feature: Python
       COPY foo.py /foo.py
       RUN chmod +x /foo.py
 
-      # TODO: remove PATH
-      RUN PATH=/usr/bin /docker-image-toolkit export --binary /usr/bin/env --path=/export -- /foo.py
-      RUN chmod 777 /export/usr/bin/* # TODO
-      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
+      RUN /docker-image-toolkit export --path=/export -- /foo.py
 
       FROM scratch
       COPY --from=development /export /
@@ -103,7 +98,6 @@ Feature: Python
       COPY foo.sh /foo.sh
 
       RUN /docker-image-toolkit export --path=/export -- sh /foo.sh
-      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
@@ -156,8 +150,6 @@ Feature: Python
 
       COPY docker-image-toolkit /docker-image-toolkit
       RUN export PYTHONDONTWRITEBYTECODE=1 && /docker-image-toolkit export --path=/export -- /usr/bin/python3 -B -c "print('hello')"
-      RUN chmod 777 /export/usr/bin/* # TODO
-      RUN find /export -iname '*.pyc' | xargs -r rm  # TODO!!!
 
       FROM scratch
       COPY --from=development /export /
