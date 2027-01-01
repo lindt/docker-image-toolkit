@@ -39,15 +39,14 @@ var ErrorLogger *log.Logger = log.New(os.Stderr, "ERROR: ", log.Ldate|log.Ltime)
 // TODO: differ between write only files
 
 var exportCmd = &cobra.Command{
-	Use:   "export",
-	Short: "Exports the filesystem needed for operations",
-	Long: `Export everything used in your image. Not more, not less.
+	Use:   "export [flags] -- command [arguments]",
+	Short: "Copy the files a command needs",
+	Long: `Run a command and copy the binaries, libraries, and files it uses
+into --path. Copy that directory into a scratch image.`,
+	Example: `  docker-image-toolkit export --path /export -- /usr/bin/my-program
 
-Add this to your Dockerimage as last step.
-
-RUN /docker-image-toolkit export --path /export -- /my_custom_program
-	`,
-	Run: exeee,
+  docker-image-toolkit export --path /export --binary /bin/sh --config /etc/myapp -- /usr/bin/my-program`,
+	RunE: runExport,
 }
 
 func CopyRecursive(src, dst string) (err error) {
@@ -129,10 +128,15 @@ func copyFileContents(src, dst string) (err error) {
 	return
 }
 
-func exeee(cmd *cobra.Command, args []string) {
+func runExport(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 && len(binaries) == 0 && len(configs) == 0 {
-		panic("need to provide binaries, configs or remains. running without anything is not allowed")
+		return fmt.Errorf("nothing to export: pass a command after --, or set --binary or --config")
 	}
+	exeee(cmd, args)
+	return nil
+}
+
+func exeee(cmd *cobra.Command, args []string) {
 
 	if verbose {
 		InfoLogger.Printf("parameters (binaries: %v, directories: %v, configs: %v, remains: %v, probes: %v, verbose: %v)\n",
@@ -544,9 +548,9 @@ func copyFileEasy(src, pathbb string) {
 func init() {
 	rootCmd.AddCommand(exportCmd)
 
-	exportCmd.PersistentFlags().StringVar(&exportPath, "path", "/export", "path to output minimized file system")
-	exportCmd.PersistentFlags().StringArrayVarP(&binaries, "binary", "b", binaries, "binaries to consider")
-	exportCmd.PersistentFlags().StringArrayVarP(&configs, "config", "c", configs, "configuration paths to consider")
-	exportCmd.PersistentFlags().StringArrayVarP(&probes, "probe", "", probes, "probes to run to")
-	exportCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "", false, "verbose output")
+	exportCmd.PersistentFlags().StringVar(&exportPath, "path", "/export", "directory that receives the minimized filesystem")
+	exportCmd.PersistentFlags().StringArrayVarP(&binaries, "binary", "b", binaries, "executable to copy with its libraries")
+	exportCmd.PersistentFlags().StringArrayVarP(&configs, "config", "c", configs, "file or directory to copy unchanged")
+	exportCmd.PersistentFlags().StringArrayVarP(&probes, "probe", "", probes, "shell command to run while tracing, for servers")
+	exportCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "", false, "log every file copied")
 }

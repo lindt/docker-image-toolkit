@@ -12,8 +12,11 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "docker-image-toolkit",
-	Short: "docker-image-toolkit",
-	Long:  `Cause containers should improve security.`,
+	Short: "Minimize a container to the files one command needs",
+	Long: `Trace a command and copy just the files it needs into a directory.
+Copy that directory into a scratch image.
+
+  docker-image-toolkit export --path /export -- /usr/bin/my-program`,
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -23,8 +26,4 @@ func Execute() {
 	if err != nil {
 		os.Exit(1)
 	}
-}
-
-func init() {
-	rootCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
 }

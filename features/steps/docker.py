@@ -158,8 +158,7 @@ def check_files(context):
 def check_output_of_docker(context, command):
     out = (
         check_output(
-            ["docker", "run", "--rm", "docker-image-toolkit"]
-            + command.split(" ")
+            ["docker", "run", "--rm", "docker-image-toolkit"] + command.split(" ")
         )
         .decode("utf-8")
         .strip()

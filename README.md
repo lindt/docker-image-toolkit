@@ -2,81 +2,91 @@
 
 [![ci](https://github.com/manitaro/docker-image-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/manitaro/docker-image-toolkit/actions/workflows/ci.yml)
 
-"_minimize images, maximize security, spin up faster_"
+Build a container image from the files one command actually uses.
 
-# Motivation
+`export` runs that command, follows the programs it executes, and copies the binaries, libraries, and opened files into a directory. The next stage copies the directory onto `scratch`. The resulting image carries the application instead of a full distribution.
 
-Docker should make the internet more secure.
-But many images just base on an old base image and install your software on top of it. This results that you need to care about your security vulnerabilities as well as the security vulnerabilities in the base image. And due to mostly quite huge base images, they tend to contain many vulnerabilities.
+## Requirements
 
-It's quite difficult to built a image from scratch with just a static binary at the moment. There are different solutions for this:
-* by using a systems programming language like:
-  * Go: [Flags for compiling static binaries -ldflags '-extldflags "-static -lstdc++ -lm"'](https://github.com/golang/go/issues/40711)
-  * Rust: [Flags for compiling static binaries: rustflags = ["-C", "target-feature=+crt-static"]](https://github.com/rust-lang/rust/blob/master/RELEASES.md#version-1190-2017-07-20)
-  * D: [Flags for compiling static binaries: dflags "-static" platform="posix"](https://forum.dlang.org/post/udunaxcalnsrnzoomunq@forum.dlang.org)
-  * C# [native single-executable](https://www.gdatasoftware.com/blog/2019/04/31587-native-single-binary-net-core)
-  * C / C++
-  * ...
-* by using a framework, which hides the magic
-  * [GraalVM for script languages like java, python, R](https://www.graalvm.org/)
-  * [Custom static Python binary](https://wiki.python.org/moin/BuildStatically)
-  * ...
+- Docker
+- Go 1.24, to build the toolkit
 
-There are solutions, but all are quite language/framework specific and not easy to use. 
+`bin/build_elf` writes a static Linux binary at `build/docker-image-toolkit` for the architecture of the machine you run it on. The trace uses `ptrace`, so that binary has to match the image stage that runs it.
 
-## Is an alpine based image a solution?
+## Quick start
 
-Alpine images are smaller, so basically contain probably fewer vulnerabilities. But you need to switch your application from glibc to muslc. If you are unfamiliar with this, then this could introduce some confusion. Also is
+From the repository root:
 
-## Do distroless images solve this?
-
-Yes, partly. First they are difficult to use and for example the distroless python3 image contains more than your python3 application probably needs which could result in vulnerabilities.
-
-# Solution
-
-## Manual solution (ugly)
-
-```Dockerfile
-FROM ubuntu:24.04
-
-# install everything needed for your app
-RUN apt-get install -y my-binary-to-use
-COPY my-awesome-app /my-awesome-app
-
-# delete now everything that is not needed
-RUN apt-get remove -y bash ash perl curl ... 
+```bash
+bin/build_elf
+docker build -f examples/echo/Dockerfile -t hello-min .
+docker run --rm hello-min hello
 ```
 
-in case your application is a static image, it could be even simpler like
+The image contains `echo`, its dynamic linker, and nothing else. `docker run` prints `hello`.
+
+## Use it in your image
+
+Build the toolkit, then copy `build/docker-image-toolkit` into the context of your Dockerfile.
 
 ```Dockerfile
-FROM scratch
-COPY my-awesome-app /my-awesome-app
-```
+FROM ubuntu:24.04 AS development
 
-The idea now is to combine these two approaches. Take your app. Do not mind if it is a static binary or not and copy everything it needs to a empty docker image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends my-program \
+ && rm -rf /var/lib/apt/lists/*
 
-```Dockerfile
-FROM ubuntu:24.04 AS development # need to name the first layer
+COPY docker-image-toolkit /docker-image-toolkit
+RUN /docker-image-toolkit export --path=/export -- /usr/bin/my-program
 
-# install everything needed for your app
-RUN apt-get install -y my-binary-to-use
-COPY my-awesome-app /my-awesome-app
-
-ADD https://github.com/manitaro/docker-image-toolkit/releases/download/v0.1.0/docker-image-toolkit /bin
-RUN chmod +x /bin/docker-image-toolkit && docker-image-toolkit export \
-  --path=/export \
-  --binary=$(which my-binary-to-use) -- \
-  /my-awesome-app --check
-
-# now start a new empty docker image
 FROM scratch
 COPY --from=development /export /
+ENTRYPOINT ["/usr/bin/my-program"]
 ```
 
-## References
+Place the command after `--`. Everything before `--` is a flag for the toolkit.
 
-- https://github.com/thomasfricke/container-hardening/blob/main/harden
-- https://github.com/GoogleContainerTools/distroless
-- https://github.com/docker-slim/docker-slim
-- https://stenci.la/blog/2017-07-docker-with-strace/
+```bash
+docker-image-toolkit export --path /export \
+  --binary /bin/sh \
+  --config /etc/myapp \
+  -- /usr/bin/my-program
+```
+
+## Export
+
+```text
+docker-image-toolkit export [flags] -- command [arguments]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--path` | Directory that receives the minimized filesystem. Default: `/export`. |
+| `-b`, `--binary` | Executable to copy together with its libraries. Repeat for each program. |
+| `-c`, `--config` | File or directory to copy unchanged. Repeat for each path. |
+| `--probe` | Shell command to run while the process is traced. Use this for a server: one request makes it open the files a real call needs. |
+| `--verbose` | Print each file as it is copied. |
+
+`docker-image-toolkit export --help` prints the same flags.
+
+A file is included when the traced process executes it or opens it, or when `--binary` or `--config` names it. A path this run never touches stays out of the directory. Run the command so that it exercises the paths the final image must contain.
+
+## Development
+
+```bash
+bin/unittest
+bin/test_specification
+```
+
+`bin/unittest` runs the Go tests. `bin/test_specification` runs the feature specifications. Both expect Docker.
+
+## License
+
+[GNU General Public License v3.0](LICENSE).
+
+## Related work
+
+- [container-hardening](https://github.com/thomasfricke/container-hardening/blob/main/harden)
+- [distroless](https://github.com/GoogleContainerTools/distroless)
+- [docker-slim](https://github.com/docker-slim/docker-slim)
+- [Docker with strace](https://stenci.la/blog/2017-07-docker-with-strace/)

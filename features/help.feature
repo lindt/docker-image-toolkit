@@ -8,23 +8,21 @@ Feature: Help
     When I execute «docker-image-toolkit»
     Then I get
       """
-      Cause containers should improve security.
+      Trace a command and copy just the files it needs into a directory.
+      Copy that directory into a scratch image.
+
+        docker-image-toolkit export --path /export -- /usr/bin/my-program
 
       Usage:
         docker-image-toolkit [command]
 
       Available Commands:
-        apply       applies docker-image-toolkit into a docker image
         completion  Generate the autocompletion script for the specified shell
-        export      Exports the filesystem needed for operations
+        export      Copy the files a command needs
         help        Help about any command
-        inspect     inspects a docker container for unused files
-        scan        Scans a docker image for vulnerabilities / bad practices
-        validate    validates a docker image if docker-image-toolkit is applied correct
 
       Flags:
-        -h, --help     help for docker-image-toolkit
-        -t, --toggle   Help message for toggle
+        -h, --help   help for docker-image-toolkit
 
       Use "docker-image-toolkit [command] --help" for more information about a command.
       """
@@ -33,20 +31,22 @@ Feature: Help
     When I execute «docker-image-toolkit export --help»
     Then I get
       """
-      Export everything used in your image. Not more, not less.
-
-      Add this to your Dockerimage as last step.
-
-      RUN /docker-image-toolkit export --path /export -- /my_custom_program
+      Run a command and copy the binaries, libraries, and files it uses
+      into --path. Copy that directory into a scratch image.
 
       Usage:
-        docker-image-toolkit export [flags]
+        docker-image-toolkit export [flags] -- command [arguments]
+
+      Examples:
+        docker-image-toolkit export --path /export -- /usr/bin/my-program
+
+        docker-image-toolkit export --path /export --binary /bin/sh --config /etc/myapp -- /usr/bin/my-program
 
       Flags:
-        -b, --binary stringArray   binaries to consider
-        -c, --config stringArray   configuration paths to consider
+        -b, --binary stringArray   executable to copy with its libraries
+        -c, --config stringArray   file or directory to copy unchanged
         -h, --help                 help for export
-            --path string          path to output minimized file system (default "/export")
-            --probe stringArray    probes to run to
-            --verbose              verbose output
+            --path string          directory that receives the minimized filesystem (default "/export")
+            --probe stringArray    shell command to run while tracing, for servers
+            --verbose              log every file copied
       """
