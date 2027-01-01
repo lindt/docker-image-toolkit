@@ -71,9 +71,7 @@ func runtimeLibraries(root string) []string {
 }
 
 func addRuntime() {
-	for _, path := range runtimeFiles("/") {
-		configs = append(configs, path)
-	}
+	configs = append(configs, runtimeFiles("/")...)
 	for _, path := range runtimeLibraries("/") {
 		if _, ok := seenBinaries[path]; ok {
 			continue
