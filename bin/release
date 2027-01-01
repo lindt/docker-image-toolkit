@@ -1,0 +1,34 @@
+#!/bin/bash
+set -e
+
+cd "$(dirname "$0")/.."
+version="${1:-}"
+mkdir -p dist
+
+artifact() {
+  local goarch="$1"
+  if [ -n "$version" ]; then
+    printf 'docker-image-toolkit-%s-linux-%s' "$version" "$goarch"
+  else
+    printf 'docker-image-toolkit-linux-%s' "$goarch"
+  fi
+}
+
+for goarch in amd64 arm64; do
+  out="dist/$(artifact "$goarch")"
+  (
+    cd src
+    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+      go build -trimpath -ldflags '-extldflags "-static"' \
+      -o "../${out}" .
+  )
+done
+
+(
+  cd dist
+  shasum -a 256 "$(artifact amd64)" "$(artifact arm64)" > SHA256SUMS
+)
+
+echo "dist/$(artifact amd64)"
+echo "dist/$(artifact arm64)"
+echo "dist/SHA256SUMS"
