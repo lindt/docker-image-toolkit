@@ -2,6 +2,8 @@
 
 [![ci](https://github.com/lindt/docker-image-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/lindt/docker-image-toolkit/actions/workflows/ci.yml)
 
+![Docker Image Toolkit: ship what you actually use. Trace, export, and rebuild a minimal image.](docs/overview.jpg)
+
 **Ship the program. Leave the distribution behind.**
 
 A base image is a whole Linux userspace so that one command can run. This toolkit runs that command, watches the files it opens, and copies those files onto `scratch`. The result is an image of your program.
