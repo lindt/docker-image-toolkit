@@ -4,7 +4,7 @@ The official [`nginx:1.27`](https://hub.docker.com/_/nginx) image is the usual p
 
 ## Build and run
 
-The Dockerfile downloads [release 0.2.0](https://github.com/lindt/docker-image-toolkit/releases/tag/0.2.0) for the architecture of the build and checks its SHA-256.
+The Dockerfile downloads [release 0.3.0](https://github.com/lindt/docker-image-toolkit/releases/tag/0.3.0) for the architecture of the build and checks its SHA-256.
 
 ```bash
 docker build -f examples/nginx/Dockerfile -t nginx-min examples/nginx
@@ -17,7 +17,7 @@ docker run --rm -p 8080:80 \
   nginx-min
 ```
 
-The scratch image has no writable directories. nginx and its entrypoint need those tmpfs mounts for the cache, logs, and pid file. Then:
+The scratch image has no writable directories. nginx and its entrypoint need those tmpfs mounts for the cache, logs, and pid file. Export prints directories that were only written under `volumes:`. Then:
 
 ```bash
 curl --fail http://127.0.0.1:8080/

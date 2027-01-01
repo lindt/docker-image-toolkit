@@ -24,6 +24,9 @@ func isolateExport(t *testing.T) {
 	oldDirectories := directories
 	oldSeenBinaries := seenBinaries
 	oldSeenConfigs := seenConfigs
+	oldSeenReads := seenReads
+	oldSeenWriteOnly := seenWriteOnly
+	oldSuppress := suppressVolumeReport
 	oldGiveUp := traceGiveUp
 	t.Cleanup(func() {
 		exportPath = oldPath
@@ -33,6 +36,9 @@ func isolateExport(t *testing.T) {
 		directories = oldDirectories
 		seenBinaries = oldSeenBinaries
 		seenConfigs = oldSeenConfigs
+		seenReads = oldSeenReads
+		seenWriteOnly = oldSeenWriteOnly
+		suppressVolumeReport = oldSuppress
 		traceGiveUp = oldGiveUp
 	})
 	exportPath = t.TempDir()
@@ -42,6 +48,9 @@ func isolateExport(t *testing.T) {
 	directories = nil
 	seenBinaries = map[string]struct{}{}
 	seenConfigs = map[string]struct{}{}
+	seenReads = map[string]struct{}{}
+	seenWriteOnly = map[string]struct{}{}
+	suppressVolumeReport = false
 }
 
 func TestMissingCommandNamesWhatToPass(t *testing.T) {
@@ -118,6 +127,73 @@ func TestNativeProgramCanBeTraced(t *testing.T) {
 	err := rejectForeignTrace("/bin/echo")
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVolumeDirectoriesCollapseToParents(t *testing.T) {
+	got := volumeDirectories(map[string]struct{}{
+		"/var/log/nginx/access.log": {},
+		"/var/log/nginx/error.log":  {},
+		"/var/log/other":            {},
+		"/run/nginx.pid":            {},
+		"/tmp/nested/file":          {},
+		"/dev/null":                 {},
+	})
+	want := []string{"/run", "/tmp/nested", "/var/log"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("volumes = %v", got)
+	}
+}
+
+func TestDropWriteOnlyKeepsRequestedConfig(t *testing.T) {
+	isolateExport(t)
+	configs = []string{"/keep", "/traced"}
+	seenWriteOnly = map[string]struct{}{
+		"/keep":   {},
+		"/traced": {},
+	}
+	dropWriteOnlyCopies(map[string]struct{}{"/keep": {}})
+	if len(configs) != 1 || configs[0] != "/keep" {
+		t.Fatalf("configs = %v", configs)
+	}
+}
+
+func TestWriteOnlyFileBecomesVolume(t *testing.T) {
+	isolateExport(t)
+	root := t.TempDir()
+	readPath := filepath.Join(root, "read.txt")
+	if err := os.WriteFile(readPath, []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logDir := filepath.Join(root, "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePath := filepath.Join(logDir, "out")
+	script := filepath.Join(root, "run.sh")
+	body := "#!/bin/sh\ncat " + readPath + " >/dev/null\necho out > " + writePath + "\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	out := captureStdout(t, func() error {
+		return exeee([]string{script})
+	})
+	if _, err := os.Stat(filepath.Join(exportPath, writePath)); !os.IsNotExist(err) {
+		t.Fatalf("write-only file was copied: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(exportPath, readPath)); err != nil {
+		t.Fatalf("read file missing: %v", err)
+	}
+	info, err := os.Stat(filepath.Join(exportPath, logDir))
+	if err != nil || !info.IsDir() {
+		t.Fatalf("volume dir: %v", err)
+	}
+	if !strings.Contains(out, "volumes:\n"+logDir+"\n") {
+		t.Fatalf("output = %q", out)
+	}
+	if strings.Contains(out, "/dev") {
+		t.Fatalf("output = %q", out)
 	}
 }
 

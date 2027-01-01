@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,19 +33,21 @@ var configs []string
 var verbose bool = false
 var seenBinaries = map[string]struct{}{}
 var seenConfigs = map[string]struct{}{}
+var seenReads = map[string]struct{}{}
+var seenWriteOnly = map[string]struct{}{}
+var suppressVolumeReport bool
 var tracedPIDs sync.Map
 
 var InfoLogger *log.Logger = log.New(os.Stderr, "INFO: ", log.Ldate|log.Ltime)
 var WarningLogger *log.Logger = log.New(os.Stderr, "WARNING: ", log.Ldate|log.Ltime)
 var ErrorLogger *log.Logger = log.New(os.Stderr, "ERROR: ", log.Ldate|log.Ltime)
 
-// TODO: differ between write only files
-
 var exportCmd = &cobra.Command{
 	Use:   "export [flags] -- command [arguments]",
 	Short: "Copy the files a command needs",
 	Long: `Run a command and copy the binaries, libraries, and files it uses
-into --path. Copy that directory into a scratch image.`,
+into --path. Copy that directory into a scratch image.
+A file opened only for writing is not copied. Its directory is printed as a volume.`,
 	Example: `  docker-image-toolkit export --path /export -- /usr/bin/my-program
 
   docker-image-toolkit export --path /export --binary /bin/sh --config /etc/myapp -- /usr/bin/my-program`,
@@ -170,7 +173,13 @@ func exeee(args []string) error {
 		return fmt.Errorf("cannot create %q: %s. Pass --path to a writable directory", exportPath, err)
 	}
 
-	// TODO: fail if not binary, no config and also no remaining cmds
+	requested := map[string]struct{}{}
+	for _, pp := range configs {
+		requested[pp] = struct{}{}
+	}
+	seenReads = map[string]struct{}{}
+	seenWriteOnly = map[string]struct{}{}
+
 	if len(args) > 0 {
 		if len(probes) > len(args) {
 			return fmt.Errorf("passed %d --probe values for %d arguments. Pass one --probe for each command after --", len(probes), len(args))
@@ -213,6 +222,7 @@ func exeee(args []string) error {
 		}
 	}
 
+	dropWriteOnlyCopies(requested)
 	for _, pp := range configs {
 		if err := CopyRecursive(pp, exportPath); err != nil {
 			return err
@@ -226,7 +236,7 @@ func exeee(args []string) error {
 	for _, pp := range directories {
 		os.MkdirAll(filepath.Join(exportPath, pp), os.ModePerm)
 	}
-	return nil
+	return publishVolumes()
 }
 
 func startTrace(command []string, forwardOutput bool) (*sync.WaitGroup, <-chan error) {
@@ -416,6 +426,10 @@ func isReading(val uint64) bool {
 	return v == syscall.O_RDONLY || v == syscall.O_RDWR
 }
 
+func isWriteOnly(val uint64) bool {
+	return val&syscall.O_ACCMODE == syscall.O_WRONLY
+}
+
 func isDirectory(val uint64) bool {
 	return val&uint64(syscall.O_DIRECTORY) != 0
 }
@@ -488,14 +502,23 @@ func recordExec(t strace.Task, record *strace.TraceRecord) {
 func recordOpen(t strace.Task, record *strace.TraceRecord, pathArg, flagsArg int) {
 	ret := int64(record.Syscall.Ret[0].Int())
 	flags := uint64(record.Syscall.Args[flagsArg].Uint64())
-	if ret <= 0 || isDirectory(flags) || !isReading(flags) {
+	if ret <= 0 || isDirectory(flags) {
 		return
 	}
 	path, ok := readUserPath(t, record.Syscall.Args[pathArg].Pointer())
 	if !ok {
 		return
 	}
-	rememberFile(resolveTracedPath(record.PID, path))
+	path = resolveTracedPath(record.PID, path)
+	if isWriteOnly(flags) {
+		noteWriteOnly(path)
+		return
+	}
+	if !isReading(flags) {
+		return
+	}
+	noteRead(path)
+	rememberFile(path)
 }
 
 func recordAccess(t strace.Task, record *strace.TraceRecord, pathArg int) {
@@ -513,6 +536,11 @@ func recordExistingFile(t strace.Task, record *strace.TraceRecord, pathArg int) 
 	rememberFile(resolveTracedPath(record.PID, path))
 }
 
+func isPidRuntimePath(path string) bool {
+	base := filepath.Base(path)
+	return strings.HasSuffix(base, ".pid") && (strings.HasPrefix(path, "/run/") || strings.HasPrefix(path, "/var/run/"))
+}
+
 func ignoredExportPath(path string) bool {
 	base := filepath.Base(path)
 	if strings.HasSuffix(base, ".pyc") || strings.HasSuffix(base, ".pyo") {
@@ -521,14 +549,43 @@ func ignoredExportPath(path string) bool {
 	if strings.Contains(path, "/__pycache__/") {
 		return true
 	}
-	if strings.HasSuffix(base, ".pid") && (strings.HasPrefix(path, "/run/") || strings.HasPrefix(path, "/var/run/")) {
+	return isPidRuntimePath(path)
+}
+
+func noteRead(path string) {
+	seenReads[path] = struct{}{}
+	delete(seenWriteOnly, path)
+}
+
+func noteWriteOnly(path string) {
+	if path == "" || skipVolumePath(path) {
+		return
+	}
+	if _, read := seenReads[path]; read {
+		return
+	}
+	seenWriteOnly[path] = struct{}{}
+}
+
+func skipVolumePath(path string) bool {
+	if path == "" || path == "/" {
 		return true
 	}
-	return false
+	for _, prefix := range []string{"/dev", "/proc", "/sys"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	root := strings.TrimRight(exportPath, "/")
+	return root != "" && (path == root || strings.HasPrefix(path, root+"/"))
 }
 
 func rememberFile(path string) {
 	if ignoredExportPath(path) {
+		// A pid file is created for the run and must stay writable.
+		if isPidRuntimePath(path) {
+			seenWriteOnly[path] = struct{}{}
+		}
 		return
 	}
 	info, err := os.Stat(path)
@@ -602,6 +659,68 @@ func appendBinary(path string) {
 		seenBinaries[path] = struct{}{}
 		binaries = append(binaries, path)
 	}
+}
+
+func dropWriteOnlyCopies(requested map[string]struct{}) {
+	kept := make([]string, 0, len(configs))
+	for _, pp := range configs {
+		if _, asked := requested[pp]; !asked {
+			if _, writeOnly := seenWriteOnly[pp]; writeOnly {
+				if _, read := seenReads[pp]; !read {
+					continue
+				}
+			}
+		}
+		kept = append(kept, pp)
+	}
+	configs = kept
+}
+
+// volumeDirectories is the parent of each write-only file. A volume has to be
+// a directory: mounting the file path itself makes Docker create a directory
+// there, and the program then cannot write the file.
+func volumeDirectories(files map[string]struct{}) []string {
+	dirs := map[string]struct{}{}
+	for file := range files {
+		dir := filepath.Clean(filepath.Dir(file))
+		if dir == "." || skipVolumePath(dir) {
+			continue
+		}
+		dirs[dir] = struct{}{}
+	}
+	list := make([]string, 0, len(dirs))
+	for dir := range dirs {
+		covered := false
+		for other := range dirs {
+			if other != dir && strings.HasPrefix(dir, other+"/") {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			list = append(list, dir)
+		}
+	}
+	sort.Strings(list)
+	return list
+}
+
+func publishVolumes() error {
+	volumes := volumeDirectories(seenWriteOnly)
+	for _, dir := range volumes {
+		dest := filepath.Join(exportPath, dir)
+		if err := os.MkdirAll(dest, os.ModePerm); err != nil {
+			return fmt.Errorf("cannot create %q: %s. Pass --path to a writable directory", dest, err)
+		}
+	}
+	if len(volumes) == 0 || suppressVolumeReport {
+		return nil
+	}
+	fmt.Fprintln(os.Stdout, "volumes:")
+	for _, dir := range volumes {
+		fmt.Fprintln(os.Stdout, dir)
+	}
+	return nil
 }
 
 func appendPath(path string) {
