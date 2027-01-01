@@ -4,8 +4,6 @@ Feature: Export Dry Run
   I want to specify a dry run command
   so that the images is minimized to exactly this command
 
-  # TODO: ping example? libresolve
-  # TODO: segfault
   Scenario: simple build
     Given created a Docker build description like this
       """
@@ -49,6 +47,58 @@ Feature: Export Dry Run
       bin/busybox
       bin/false
       lib/ld-musl-x86_64.so.1
+      """
+
+  Scenario: segfault
+    Given created a Docker build description like this
+      """
+      FROM alpine:3.25 as development
+
+      RUN apk add --no-cache gcc musl-dev
+      RUN printf '%s\n' 'int main(void){*(volatile int*)0=1;}' > /crash.c && gcc -o /crash /crash.c
+
+      COPY docker-image-toolkit /docker-image-toolkit
+
+      RUN /docker-image-toolkit export --path=/export -- /crash
+
+      FROM scratch
+      COPY --from=development /export /
+      """
+    When I build this docker image
+    Then it contains the following files
+      """
+      crash
+      lib/ld-musl-x86_64.so.1
+      """
+
+  Scenario: ping
+    Given created a Docker build description like this
+      """
+      FROM ubuntu:24.04 as development
+
+      ENV DEBIAN_FRONTEND=noninteractive
+      RUN apt-get update && apt-get install -y --no-install-recommends iputils-ping
+
+      COPY docker-image-toolkit /docker-image-toolkit
+
+      RUN /docker-image-toolkit export --path=/export -- ping -c 1 -W 1 example.com
+
+      FROM scratch
+      COPY --from=development /export /
+      """
+    When I build this docker image
+    Then it contains the following files
+      """
+      lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+      lib/x86_64-linux-gnu/libc.so.6
+      lib/x86_64-linux-gnu/libcap.so.2
+      lib/x86_64-linux-gnu/libcap.so.2.66
+      lib/x86_64-linux-gnu/libidn2.so.0
+      lib/x86_64-linux-gnu/libidn2.so.0.4.0
+      lib/x86_64-linux-gnu/libunistring.so.5
+      lib/x86_64-linux-gnu/libunistring.so.5.0.0
+      lib64/ld-linux-x86-64.so.2
+      usr/bin/ping
       """
 
   Scenario: simple build «execve syscall»
