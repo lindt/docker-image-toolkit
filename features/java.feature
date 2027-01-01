@@ -45,8 +45,11 @@ Feature: Java
       usr/lib/jvm/java-25-openjdk/lib/libjava.so
       usr/lib/jvm/java-25-openjdk/lib/libjimage.so
       usr/lib/jvm/java-25-openjdk/lib/libjli.so
+      ? usr/lib/jvm/java-25-openjdk/lib/libjsvml.so
       usr/lib/jvm/java-25-openjdk/lib/libnet.so
       usr/lib/jvm/java-25-openjdk/lib/libnio.so
+      ? usr/lib/jvm/java-25-openjdk/lib/libsleef.so
+      ? usr/lib/jvm/java-25-openjdk/lib/libsimdsort.so
       usr/lib/jvm/java-25-openjdk/lib/libzip.so
       usr/lib/jvm/java-25-openjdk/lib/modules
       usr/lib/jvm/java-25-openjdk/lib/server/classes.jsa
@@ -153,8 +156,11 @@ Feature: Java
       usr/lib/jvm/java-25-openjdk/lib/libjava.so
       usr/lib/jvm/java-25-openjdk/lib/libjimage.so
       usr/lib/jvm/java-25-openjdk/lib/libjli.so
+      ? usr/lib/jvm/java-25-openjdk/lib/libjsvml.so
       usr/lib/jvm/java-25-openjdk/lib/libnet.so
       usr/lib/jvm/java-25-openjdk/lib/libnio.so
+      ? usr/lib/jvm/java-25-openjdk/lib/libsleef.so
+      ? usr/lib/jvm/java-25-openjdk/lib/libsimdsort.so
       usr/lib/jvm/java-25-openjdk/lib/libzip.so
       usr/lib/jvm/java-25-openjdk/lib/modules
       usr/lib/jvm/java-25-openjdk/lib/server/classes.jsa

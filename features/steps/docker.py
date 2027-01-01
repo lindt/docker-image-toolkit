@@ -75,8 +75,10 @@ def build_docker_image(context):
 @then("it needs {size} MB")
 def measure_size(context, size):
     export_files()
-    actual = f'{os.path.getsize("build/docker-image-toolkit.tar") / 1024 / 1024:.1f}'
-    assert size == actual, f'{actual} != {size}'
+    actual = os.path.getsize("build/docker-image-toolkit.tar") / 1024 / 1024
+    expected = float(size)
+    # Package builds differ by a few hundred KB across amd64 and arm64.
+    assert abs(actual - expected) < 0.3, f"{actual:.1f} != {size}"
 
 
 @then("instantiating this image in the background with")
@@ -131,12 +133,38 @@ def check_output_of_command(context, command):
     ), f"{out} does not match {context.text}"
 
 
+def _listed_files(text):
+    """Split a file list into required paths and ``? name`` paths.
+
+    A ``?`` line may be absent. OpenJDK ships different SIMD libraries
+    on amd64 and arm64, and export copies only the one that was loaded.
+    """
+    required = []
+    optional = []
+    for line in canonical_arch(text).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("? "):
+            optional.append(line[2:])
+        else:
+            required.append(line)
+    return required, optional
+
+
 @then("it contains the following files")
 @then("the image contains the following files")
 def check_files(context):
     actual = sort_lines(canonical_arch(export_files()))
-    expected = sort_lines(canonical_arch(context.text.strip()))
     actual = "\n".join(dict.fromkeys(actual.splitlines()))
+    required, optional = _listed_files(context.text.strip())
+    if optional:
+        actual_set = set(filter(None, actual.splitlines()))
+        missing = sorted(set(required) - actual_set)
+        extra = sorted(actual_set - set(required) - set(optional))
+        assert not missing and not extra, f"missing {missing} extra {extra}"
+        return
+    expected = sort_lines("\n".join(required))
     expected = "\n".join(dict.fromkeys(expected.splitlines()))
     if '...' in context.text:
         # use regex
