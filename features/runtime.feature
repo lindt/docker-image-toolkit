@@ -1,10 +1,10 @@
-Feature: Runtime
+Feature: Later files
 
   The next request opens files the first run never touched.
-  A runtime set keeps certificates, zoneinfo, and name lookup,
+  The extra set keeps certificates, time zones, and name lookup,
   and a probe waits until the server answers.
 
-  Scenario: certificates zoneinfo and name lookup
+  Scenario: Certificates, time zones, and name lookup
     Given created a Docker build description like this
       """
       FROM alpine:3.25 as development
