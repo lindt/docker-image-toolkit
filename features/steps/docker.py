@@ -7,20 +7,32 @@ import os
 import re
 
 
+def _toolkit_command(command):
+    return [
+        'docker',
+        'run',
+        '--rm',
+        '-v',
+        f'{os.getcwd()}/build/docker-image-toolkit:/bin/docker-image-toolkit',
+        'alpine:3.25',
+    ] + command.split(' ')
+
+
 @when('I execute «{command}»')
 def execute(context, command):
-    context.result = check_output(
-        [
-            'docker',
-            'run',
-            '--rm',
-            '-v',
-            f'{os.getcwd()}/build/docker-image-toolkit:/bin/docker-image-toolkit',
-            'alpine:3.25',
-        ]
-        + command.split(' '),
-        encoding='utf-8',
-    ).strip()
+    context.result = check_output(_toolkit_command(command), encoding='utf-8').strip()
+
+
+@when('I execute «{command}» and it fails')
+def execute_failing(context, command):
+    completed = run(
+        _toolkit_command(command),
+        stdout=PIPE,
+        stderr=PIPE,
+        text=True,
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    context.result = completed.stderr.strip()
 
 
 @then('I get')

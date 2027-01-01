@@ -73,6 +73,8 @@ func traceCmd(cmd *exec.Cmd, callback strace.EventCallback) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	// Record the leader before the first syscall, so a timeout can stop it.
+	tracedPIDs.Store(cmd.Process.Pid, struct{}{})
 
 	pid, status, err := waitAny()
 	if err != nil {

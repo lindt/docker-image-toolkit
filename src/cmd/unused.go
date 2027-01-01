@@ -21,8 +21,9 @@ var unusedCmd = &cobra.Command{
 	Short: "List files a command did not use",
 	Long: `Run a command and print files under --within that it did not open.
 The command's own output is printed first.`,
-	Example: `  docker-image-toolkit unused --within /app -- /start.sh`,
-	RunE:    runUnused,
+	Example:      `  docker-image-toolkit unused --within /app -- /start.sh`,
+	SilenceUsage: true,
+	RunE:         runUnused,
 }
 
 func runUnused(cmd *cobra.Command, args []string) error {
@@ -36,8 +37,15 @@ func runUnused(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	clearTracedPIDs()
-	traceCommand(args, true)
+	wg, errCh := startTrace(args, true)
+	stopped := waitUntil(wg, traceGiveUp)
+	traceErr := <-errCh
+	if stopped {
+		return fmt.Errorf("%q is still running. Pass a command that exits after --", args[0])
+	}
+	if traceErr != nil {
+		return traceErr
+	}
 
 	used := map[string]struct{}{}
 	for _, path := range binaries {

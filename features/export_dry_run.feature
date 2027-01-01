@@ -319,3 +319,17 @@ Feature: Export Dry Run
       forked_file
       non_forked_file
       """
+
+  Scenario: missing command
+    When I execute «/bin/docker-image-toolkit export -- /no/such» and it fails
+    Then I get
+      """
+      Error: could not find "/no/such". Pass a command that exists after --
+      """
+
+  Scenario: cannot copy a device
+    When I execute «/bin/docker-image-toolkit export --config /dev/null» and it fails
+    Then I get
+      """
+      Error: cannot copy "/dev/null": not a regular file or directory. Pass --config with a file or directory
+      """

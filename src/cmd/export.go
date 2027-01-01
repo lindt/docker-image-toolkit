@@ -48,8 +48,12 @@ into --path. Copy that directory into a scratch image.`,
 	Example: `  docker-image-toolkit export --path /export -- /usr/bin/my-program
 
   docker-image-toolkit export --path /export --binary /bin/sh --config /etc/myapp -- /usr/bin/my-program`,
-	RunE: runExport,
+	SilenceUsage: true,
+	RunE:         runExport,
 }
+
+// traceGiveUp is how long a command may run without --probe before export stops it.
+var traceGiveUp = 30 * time.Second
 
 func CopyRecursive(src, dst string) (err error) {
 	sfi, err := os.Stat(src)
@@ -62,17 +66,22 @@ func CopyRecursive(src, dst string) (err error) {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		panic(fmt.Sprintf("cannot copy %s. %s", src, err))
+		return fmt.Errorf("cannot copy %q: %s. Pass --config for a file to keep, and --path to a writable directory", src, err)
 	}
 	target := filepath.Join(dst, src)
 	if sfi.Mode().IsRegular() {
 		os.MkdirAll(path.Dir(target), os.ModePerm)
-		return CopyFile(src, target)
+		if err := CopyFile(src, target); err != nil {
+			return fmt.Errorf("cannot copy %q: %s. Pass --path to a writable directory", src, err)
+		}
+		return nil
 	} else if sfi.Mode().IsDir() {
-		return CopyDirectory(src, target)
-	} else {
-		panic(fmt.Sprintf("%s is a unexpected file type", src))
+		if err := CopyDirectory(src, target); err != nil {
+			return fmt.Errorf("cannot copy %q: %s. Pass --config with a directory, and --path to a writable directory", src, err)
+		}
+		return nil
 	}
+	return fmt.Errorf("cannot copy %q: not a regular file or directory. Pass --config with a file or directory", src)
 }
 
 func CopyFile(src, dst string) (err error) {
@@ -146,11 +155,10 @@ func runExport(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 && len(binaries) == 0 && len(configs) == 0 {
 		return fmt.Errorf("nothing to export: pass a command after --, or set --binary or --config")
 	}
-	exeee(cmd, args)
-	return nil
+	return exeee(args)
 }
 
-func exeee(cmd *cobra.Command, args []string) {
+func exeee(args []string) error {
 
 	if verbose {
 		InfoLogger.Printf("parameters (binaries: %v, directories: %v, configs: %v, remains: %v, probes: %v, verbose: %v)\n",
@@ -159,47 +167,56 @@ func exeee(cmd *cobra.Command, args []string) {
 
 	err := os.MkdirAll(exportPath, os.ModePerm)
 	if err != nil {
-		panic(fmt.Sprintf("cannot create directory %v: %v", exportPath, err))
+		return fmt.Errorf("cannot create %q: %s. Pass --path to a writable directory", exportPath, err)
 	}
 
 	// TODO: fail if not binary, no config and also no remaining cmds
 	if len(args) > 0 {
 		if len(probes) > len(args) {
-			panic(fmt.Sprintf("provided %d probes, but just %d commands to run", len(probes), len(args)))
+			return fmt.Errorf("passed %d --probe values for %d arguments. Pass one --probe for each command after --", len(probes), len(args))
 		}
 		for index, command := range splitByDelimiter(args, "--") {
+			if len(command) == 0 {
+				return fmt.Errorf("missing command after --. Pass the program after --, for example -- /usr/bin/my-program")
+			}
 
 			var probe string = ""
 			if index < len(probes) {
 				probe = probes[index]
 			}
 
-			var wg sync.WaitGroup
-			wg.Add(1)
-			clearTracedPIDs()
-			go func() {
-				defer wg.Done()
-				traceCommand(command, false)
-			}()
+			wg, errCh := startTrace(command, false)
+			stopped := false
 			if probe != "" {
-				cmd := exec.Command("/bin/sh", "-c", probe)
-				cmd.Stdout = os.Stdout
-				cmd.Stderr = os.Stderr
+				probeCmd := exec.Command("/bin/sh", "-c", probe)
+				probeCmd.Stdout = os.Stdout
+				probeCmd.Stderr = os.Stderr
 				if verbose {
 					InfoLogger.Printf("starting probe: %v\n", probe)
 				}
-				if err := cmd.Run(); err != nil && verbose {
+				if err := probeCmd.Run(); err != nil && verbose {
 					InfoLogger.Printf("probe exited: %v\n", err)
 				}
+				// A probe exercises a long-running server. Once it finishes, give
+				// the server a moment to exit on its own, then stop it so export can finish.
+				stopped = waitUntil(wg, 2*time.Second)
+			} else {
+				stopped = waitUntil(wg, traceGiveUp)
 			}
-			// A probe exercises a long-running server. Once it finishes, give
-			// the server a moment to exit on its own, then stop it so export can finish.
-			waitForTrace(&wg, probe != "")
+			traceErr := <-errCh
+			if probe == "" && stopped {
+				return fmt.Errorf("%q is still running. Pass --probe with a shell command that exercises it, for example --probe 'curl --fail http://127.0.0.1/'", command[0])
+			}
+			if traceErr != nil {
+				return traceErr
+			}
 		}
 	}
 
 	for _, pp := range configs {
-		CopyRecursive(pp, exportPath)
+		if err := CopyRecursive(pp, exportPath); err != nil {
+			return err
+		}
 	}
 
 	for _, pp := range binaries {
@@ -209,23 +226,36 @@ func exeee(cmd *cobra.Command, args []string) {
 	for _, pp := range directories {
 		os.MkdirAll(filepath.Join(exportPath, pp), os.ModePerm)
 	}
+	return nil
 }
 
-func waitForTrace(wg *sync.WaitGroup, stopIfStuck bool) {
+func startTrace(command []string, forwardOutput bool) (*sync.WaitGroup, <-chan error) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	errCh := make(chan error, 1)
+	clearTracedPIDs()
+	go func() {
+		defer wg.Done()
+		errCh <- traceCommand(command, forwardOutput)
+	}()
+	return &wg, errCh
+}
+
+// waitUntil waits for the trace to finish. After limit it stops the traced
+// processes and reports that it had to stop them.
+func waitUntil(wg *sync.WaitGroup, limit time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
 		wg.Wait()
 		close(done)
 	}()
-	if !stopIfStuck {
-		<-done
-		return
-	}
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+		return false
+	case <-time.After(limit):
 		stopTracedProcesses()
 		<-done
+		return true
 	}
 }
 
@@ -256,7 +286,7 @@ func traceCommand(command []string, forwardOutput bool) error {
 	}
 	path, err := exec.LookPath(command[0])
 	if err != nil {
-		panic(fmt.Sprintf("could not find binary %v", command[0]))
+		return fmt.Errorf("could not find %q. Pass a command that exists after --", command[0])
 	}
 	appendBinary(path)
 	includeShebang(path)
@@ -269,7 +299,7 @@ func traceCommand(command []string, forwardOutput bool) error {
 		cmd.Stdout = os.Stdout
 	}
 	if err := runAndCollectTrace(cmd); err != nil {
-		panic(fmt.Sprintf("Trace exited with error: %v", err))
+		return fmt.Errorf("tracing %q failed: %s. Pass the program after -- on the same machine, or pass --probe when it stays running", command[0], err)
 	}
 	return nil
 }
@@ -336,12 +366,9 @@ func Copy(srcFile, dstFile string) error {
 
 	in, err := os.Open(srcFile)
 	if err != nil {
-		panic(fmt.Sprintf("cannot copy %s", srcFile))
-	}
-	defer in.Close()
-	if err != nil {
 		return err
 	}
+	defer in.Close()
 
 	_, err = io.Copy(out, in)
 	if err != nil {
