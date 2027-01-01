@@ -1,6 +1,10 @@
 # Docker Image Toolkit
 
 [![ci](https://github.com/lindt/docker-image-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/lindt/docker-image-toolkit/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/lindt/docker-image-toolkit)](https://github.com/lindt/docker-image-toolkit/releases/latest)
+[![license](https://img.shields.io/github/license/lindt/docker-image-toolkit)](LICENSE)
+[![image](https://img.shields.io/badge/ghcr.io-lindt%2Fdocker--image--toolkit-2496ED?logo=docker&logoColor=white)](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit)
+[![platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-blue)](#publish-linuxamd64-and-linuxarm64)
 
 ![Docker Image Toolkit: ship what you actually use. Trace, export, and rebuild a minimal image.](docs/overview.jpg)
 
