@@ -21,7 +21,7 @@ This image ships the files the traced run opened. Anything this run did not need
 
 ## Try it
 
-The example copies the toolkit from [`ghcr.io/lindt/docker-image-toolkit:0.3.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit). That image is a manifest list: the build takes the binary that matches its architecture.
+The example copies the toolkit from [`ghcr.io/lindt/docker-image-toolkit:0.4.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit). That image is a manifest list: the build takes the binary that matches its architecture.
 
 ```bash
 docker build -f examples/echo/Dockerfile -t hello-min examples/echo
@@ -46,12 +46,12 @@ One command writes the image. `--from` is the image that contains the program. `
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/lindt/docker-image-toolkit:0.3.0 \
+  ghcr.io/lindt/docker-image-toolkit:0.4.0 \
   apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program
 docker run --rm my-program:min
 ```
 
-`linux/amd64` and `linux/arm64` are both in that image, and `:latest` tracks the 0.3.0 release. The command goes after `--`. Flags for the toolkit go before it. Run the command the way production will run it. A path this run never touches stays out of the image.
+`linux/amd64` and `linux/arm64` are both in that image, and `:latest` tracks the 0.4.0 release. The command goes after `--`. Flags for the toolkit go before it. Run the command the way production will run it. A path this run never touches stays out of the image.
 
 A Dockerfile can do the same job when the program is installed in an earlier stage. Name that stage `development`. Without `--tag`, apply copies the files and prints the scratch stage, which is the second stage below.
 
@@ -62,7 +62,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends my-program \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/lindt/docker-image-toolkit:0.3.0 /docker-image-toolkit /docker-image-toolkit
+COPY --from=ghcr.io/lindt/docker-image-toolkit:0.4.0 /docker-image-toolkit /docker-image-toolkit
 RUN /docker-image-toolkit apply --path=/export -- /usr/bin/my-program
 RUN /docker-image-toolkit validate --path=/export -- /usr/bin/my-program
 
@@ -101,7 +101,7 @@ A slim image people trust is one you can explain.
 
 ## Publish linux/amd64 and linux/arm64
 
-`ptrace` works when the toolkit and the image are the same architecture. Build the amd64 image on an amd64 machine and the arm64 image on an arm64 machine, then publish one manifest list. [`examples/multiarch/Dockerfile`](examples/multiarch/Dockerfile) copies `ghcr.io/lindt/docker-image-toolkit:0.3.0` and traces inside that stage. [`examples/multiarch/github-actions.yml`](examples/multiarch/github-actions.yml) runs the build on `ubuntu-24.04` and `ubuntu-24.04-arm`, then joins the two digests.
+`ptrace` works when the toolkit and the image are the same architecture. Build the amd64 image on an amd64 machine and the arm64 image on an arm64 machine, then publish one manifest list. [`examples/multiarch/Dockerfile`](examples/multiarch/Dockerfile) copies `ghcr.io/lindt/docker-image-toolkit:0.4.0` and traces inside that stage. [`examples/multiarch/github-actions.yml`](examples/multiarch/github-actions.yml) runs the build on `ubuntu-24.04` and `ubuntu-24.04-arm`, then joins the two digests.
 
 On one machine, build the architecture that machine is:
 

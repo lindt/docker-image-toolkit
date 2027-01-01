@@ -4,7 +4,7 @@ The official [`nginx:1.27`](https://hub.docker.com/_/nginx) image is the usual p
 
 ## Build and run
 
-The Dockerfile copies the toolkit from [`ghcr.io/lindt/docker-image-toolkit:0.3.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit).
+The Dockerfile copies the toolkit from [`ghcr.io/lindt/docker-image-toolkit:0.4.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit).
 
 ```bash
 docker build -f examples/nginx/Dockerfile -t nginx-min examples/nginx
