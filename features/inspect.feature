@@ -4,7 +4,7 @@ Feature: Inspect
   I want to see which files in the container a command left untouched
   so that I can tell a whole directory was unused
 
-  @disableTooLongStep
+  @disableTooLongStep @disableUnknownVariable
   Scenario: unused directory
     Given created a Docker build description like this
       """

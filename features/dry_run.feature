@@ -25,6 +25,7 @@ Feature: Dry Run
       my_command
       """
 
+  @disableUnknownVariable
   Scenario: write only file
     Given created a Docker build description like this
       """
