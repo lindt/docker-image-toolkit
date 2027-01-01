@@ -7,6 +7,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -388,7 +389,9 @@ func CopyDirectory(scrDir, dest string) error {
 			}
 		}
 
-		if err := os.Lchown(destPath, int(stat.Uid), int(stat.Gid)); err != nil {
+		// A non-root copy cannot keep root's owner. The bytes and mode are
+		// already in place, which is what the scratch image needs.
+		if err := os.Lchown(destPath, int(stat.Uid), int(stat.Gid)); err != nil && !ownershipDenied(err) {
 			return err
 		}
 
@@ -400,6 +403,10 @@ func CopyDirectory(scrDir, dest string) error {
 		}
 	}
 	return nil
+}
+
+func ownershipDenied(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)
 }
 
 func Copy(srcFile, dstFile string) error {

@@ -64,17 +64,17 @@ func TestScanReportsRiskyFiles(t *testing.T) {
 }
 
 func TestScanSkipsContainerTemp(t *testing.T) {
-	if _, err := os.Stat("/tmp"); err != nil {
-		t.Skip(err)
-	}
-	findings, err := scanFindings("/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, finding := range findings {
-		if strings.Contains(finding, "world-writable: /tmp") {
-			t.Fatalf("finding = %s", finding)
+	for _, dir := range []string{"/tmp", "/var/tmp", "/run", "/var/run", "/dev", "/proc", "/sys"} {
+		if !expectedWritable("/", dir) || !expectedWritable("/", filepath.Join(dir, "scratch")) {
+			t.Fatalf("a scan of / should skip %s", dir)
 		}
+		inside := filepath.Join(dir, "work")
+		if expectedWritable(inside, filepath.Join(inside, "file")) {
+			t.Fatalf("a scan rooted in %s should still report files there", dir)
+		}
+	}
+	if expectedWritable("/", "/home/app") {
+		t.Fatal("a home directory is not a container temp path")
 	}
 }
 
