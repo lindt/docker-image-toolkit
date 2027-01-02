@@ -50,7 +50,8 @@ def apply_with_builder(context, command):
             '-v',
             '/var/run/docker.sock:/var/run/docker.sock',
             'alpine:3.25',
-        ] + parts,
+        ]
+        + parts,
         stdout=PIPE,
         stderr=PIPE,
         text=True,
@@ -262,7 +263,8 @@ def check_output_of_docker(context, command):
 def check_output_as_user(context, user, command):
     out = canonical_arch(
         check_output(
-            ["docker", "run", "--rm", "--user", user, "docker-image-toolkit"] + command.split(" ")
+            ["docker", "run", "--rm", "--user", user, "docker-image-toolkit"]
+            + command.split(" ")
         ).decode("utf-8")
     ).strip()  # TODO: shlex
     assert out == context.text.strip(), f"{out} does not match {context.text}"
