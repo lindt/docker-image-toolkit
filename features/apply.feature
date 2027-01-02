@@ -105,3 +105,67 @@ Feature: Apply
       not copied:
       /etc/ssl
       """
+
+  @disableTooLongStep
+  Scenario: Rejects a name in place of a numeric id
+    When I execute «/bin/docker-image-toolkit apply --user nobody -- /bin/true» and it fails
+    Then I get
+      """
+      Error: nothing to switch to. Pass --user as a numeric id, for example --user 65534:65534
+      """
+
+  @disableTooLongStep
+  Scenario: Prints the user on the run command
+    When I apply «/bin/docker-image-toolkit apply --user 65534:65534 --tag dit-feature-user --from alpine:3.25 -- /bin/true» with the builder
+    Then I get
+      """
+      wrote dit-feature-user
+      docker run --rm --user 65534:65534 --cap-drop=ALL --security-opt no-new-privileges dit-feature-user
+      not copied:
+      /etc/ssl
+      """
+
+  @disableTooLongStep
+  Scenario: Names a file that changes owner
+    Given created a Docker build description like this
+      """
+      FROM alpine:3.25
+
+      RUN mkdir -p /opt/app \
+       && echo '#!/bin/sh' > /opt/app/helper \
+       && chmod 4755 /opt/app/helper
+
+      COPY docker-image-toolkit /docker-image-toolkit
+      """
+    When I build this docker image
+    Then instantiating the image with command «/docker-image-toolkit apply --path=/export --user 65534:65534 --config /opt/app -- /bin/true» results in
+      """
+      FROM scratch
+      COPY --chown=65534:65534 --from=development /export /
+      ENTRYPOINT ["/bin/true"]
+      USER 65534:65534
+      not copied:
+      /etc/ssl
+      setuid file /opt/app/helper is still in the image. The run command keeps it from changing user.
+      """
+
+  @disableTooLongStep
+  Scenario: Names a low port
+    Given created a Docker build description like this
+      """
+      FROM alpine:3.25
+
+      COPY docker-image-toolkit /docker-image-toolkit
+      """
+    When I build this docker image
+    Then instantiating the image with command «/docker-image-toolkit apply --path=/export --user 65534:65534 --probe true -- /bin/busybox nc -l -p 80» results in
+      """
+      FROM scratch
+      COPY --chown=65534:65534 --from=development /export /
+      ENTRYPOINT ["/bin/busybox"]
+      CMD ["nc", "-l", "-p", "80"]
+      USER 65534:65534
+      not copied:
+      /etc/ssl
+      port 80 is below 1024. Use a higher port, or add --cap-add NET_BIND_SERVICE to the run command.
+      """

@@ -16,6 +16,10 @@ import (
 
 var applyTag string
 var applyFrom string
+var imageUser string
+
+// imageUserEnv carries --user into the export that runs inside --from.
+const imageUserEnv = "DOCKER_IMAGE_TOOLKIT_USER"
 
 var applyCmd = &cobra.Command{
 	Use:   "apply [flags] -- command [arguments]",
@@ -25,6 +29,8 @@ Pass --from with the image that contains the command and --tag with the name to 
 Without those flags, copy the files into --path and print the scratch stage.
 That stage is followed by certificates, zoneinfo, locales, and templates that were left out.
 With --tag, the image name is printed and then the docker run command, with a tmpfs mount for each volume.
+--user sets the user of that image. The stage then has USER and COPY --chown, and the run command adds --user, --cap-drop=ALL, and --security-opt no-new-privileges.
+A port below 1024, or a setuid file that was copied, is named on its own line.
 --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
 --probe is retried until it exits 0, so a server can finish starting.`,
 	Example:      `  docker-image-toolkit apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program`,
@@ -33,6 +39,11 @@ With --tag, the image name is printed and then the docker run command, with a tm
 }
 
 func runApply(cmd *cobra.Command, args []string) error {
+	user, err := normalizeUser(imageUser)
+	if err != nil {
+		return err
+	}
+	imageUser = user
 	if applyTag != "" || applyFrom != "" {
 		if applyFrom == "" {
 			return fmt.Errorf("nothing to read. Pass --from with the image that contains the command, for example --from alpine:3.25")
@@ -56,14 +67,24 @@ func runApply(cmd *cobra.Command, args []string) error {
 	if err := exeee(args); err != nil {
 		return err
 	}
-	fmt.Fprint(os.Stdout, scratchStage(args, exportPath, volumeDirectories(seenWriteOnly)))
-	return printOmissions()
+	fmt.Fprint(os.Stdout, scratchStage(args, exportPath, volumeDirectories(seenWriteOnly), imageUser))
+	if err := printOmissions(); err != nil {
+		return err
+	}
+	if imageUser != "" {
+		fmt.Fprint(os.Stdout, userNotes())
+	}
+	return nil
 }
 
-func scratchStage(command []string, copyPath string, volumes []string) string {
+func scratchStage(command []string, copyPath string, volumes []string, user string) string {
 	var b strings.Builder
 	b.WriteString("FROM scratch\n")
-	b.WriteString("COPY --from=development " + copyPath + " /\n")
+	if user == "" {
+		b.WriteString("COPY --from=development " + copyPath + " /\n")
+	} else {
+		b.WriteString("COPY --chown=" + user + " --from=development " + copyPath + " /\n")
+	}
 	if len(command) > 0 {
 		b.WriteString("ENTRYPOINT [" + strconv.Quote(command[0]) + "]\n")
 	}
@@ -81,7 +102,40 @@ func scratchStage(command []string, copyPath string, volumes []string) string {
 		}
 		b.WriteString("VOLUME [" + strings.Join(parts, ", ") + "]\n")
 	}
+	if user != "" {
+		b.WriteString("USER " + user + "\n")
+	}
 	return b.String()
+}
+
+// normalizeUser accepts 65534 or 65534:65534. A name needs /etc/passwd, which scratch does not have.
+func normalizeUser(spec string) (string, error) {
+	if spec == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(spec, " \t\r\n") {
+		return "", fmt.Errorf("user contains a space. Pass --user as a numeric id, for example --user 65534:65534")
+	}
+	uid, gid, found := strings.Cut(spec, ":")
+	if !numericID(uid) || (found && !numericID(gid)) {
+		return "", fmt.Errorf("nothing to switch to. Pass --user as a numeric id, for example --user 65534:65534")
+	}
+	if !found {
+		return uid, nil
+	}
+	return uid + ":" + gid, nil
+}
+
+func numericID(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func init() {
@@ -94,4 +148,5 @@ func init() {
 	applyCmd.Flags().BoolVarP(&verbose, "verbose", "", false, "log every file copied")
 	applyCmd.Flags().StringVar(&applyFrom, "from", "", "image that contains the command")
 	applyCmd.Flags().StringVar(&applyTag, "tag", "", "name of the image to write")
+	applyCmd.Flags().StringVar(&imageUser, "user", "", "numeric user for the scratch image, for example 65534:65534")
 }

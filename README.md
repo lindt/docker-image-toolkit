@@ -10,7 +10,7 @@
 
 Run a command, keep the files that command opens, and write those files onto `scratch`. The result is an image of that program. The package manager, the compiler, and the utilities the run never executed stay behind.
 
-The published toolkit is [`ghcr.io/lindt/docker-image-toolkit:0.4.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit). `:latest` tracks that release. It is a manifest list, so a build pulls the `linux/amd64` or `linux/arm64` binary that matches the image. Static binaries for both architectures are also on the [release](https://github.com/lindt/docker-image-toolkit/releases/latest).
+The published toolkit is [`ghcr.io/lindt/docker-image-toolkit:0.5.0`](https://github.com/lindt/docker-image-toolkit/pkgs/container/docker-image-toolkit). `:latest` tracks that release. It is a manifest list, so a build pulls the `linux/amd64` or `linux/arm64` binary that matches the image. Static binaries for both architectures are also on the [release](https://github.com/lindt/docker-image-toolkit/releases/latest).
 
 ## Run it once
 
@@ -18,15 +18,15 @@ The published toolkit is [`ghcr.io/lindt/docker-image-toolkit:0.4.0`](https://gi
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/lindt/docker-image-toolkit:0.4.0 \
-  apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program
+  ghcr.io/lindt/docker-image-toolkit:0.5.0 \
+  apply --tag my-program:min --from ubuntu:24.04 --user 65534:65534 -- /usr/bin/my-program
 
-docker run --rm my-program:min
+docker run --rm --user 65534:65534 --cap-drop=ALL --security-opt no-new-privileges my-program:min
 ```
 
 The socket lets `apply` ask Docker to build. Podman, nerdctl, and Buildah work the same way when their CLI is on `PATH` or their socket is mounted. Tracing itself does not talk to a daemon: the toolkit is a static Linux binary and watches the command with `ptrace`.
 
-Run the command the way production will run it. A path this run never opens stays out of the image. When the image is written, the toolkit prints the `docker run` command, with a tmpfs mount for each volume.
+Run the command the way production will run it. A path this run never opens stays out of the image. When the image is written, the toolkit prints the `docker run` command, with a tmpfs mount for each volume. `--user 65534:65534` makes that image start as that user. The printed command then includes `--user`, `--cap-drop=ALL`, and `--security-opt no-new-privileges`. Omit `--user` and the image still starts as root.
 
 ## What one run keeps
 
@@ -51,7 +51,7 @@ A server that stays running needs `--probe`. The probe is a shell command, retri
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/lindt/docker-image-toolkit:0.4.0 \
+  ghcr.io/lindt/docker-image-toolkit:0.5.0 \
   apply --tag nginx-min --from nginx:1.27 --runtime \
   --probe 'curl --fail --silent http://127.0.0.1/' \
   -- /docker-entrypoint.sh nginx -g 'daemon off;'
@@ -62,6 +62,8 @@ One trace is one run. `apply` then prints the certificates, zoneinfo, locales, a
 ## Less for an intruder to use
 
 A break-in can use only what the image contains. Package managers, compilers, and unused utilities are absent, so they cannot become a foothold. The program is still there, and so is any shell or helper it actually executed. The nginx entrypoint keeps `sh`, `awk`, `find`, `grep`, and `sed` because the trace saw them run. `scan` names the leftovers that are still risky: setuid and setgid binaries, world-writable paths, private keys, and unlocked accounts.
+
+Copied files are mode `0644` or `0755`, so a user other than root can read them. `--user` writes `USER` and `COPY --chown` into the scratch image. A name such as `nobody` does not work: scratch has no `/etc/passwd`, so pass a numeric id. A port below 1024 still needs a higher port, or `--cap-add NET_BIND_SERVICE` on the printed run command. A setuid or setgid bit kept by `--config` is named, because that file can change user when the run command's restrictions are removed.
 
 ## Inside a Dockerfile
 
@@ -74,13 +76,14 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends my-program \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/lindt/docker-image-toolkit:0.4.0 /docker-image-toolkit /docker-image-toolkit
-RUN /docker-image-toolkit apply --path=/export -- /usr/bin/my-program
+COPY --from=ghcr.io/lindt/docker-image-toolkit:0.5.0 /docker-image-toolkit /docker-image-toolkit
+RUN /docker-image-toolkit apply --path=/export --user 65534:65534 -- /usr/bin/my-program
 RUN /docker-image-toolkit validate --path=/export -- /usr/bin/my-program
 
 FROM scratch
-COPY --from=development /export /
+COPY --chown=65534:65534 --from=development /export /
 ENTRYPOINT ["/usr/bin/my-program"]
+USER 65534:65534
 ```
 
 `validate` prints every copied file, then certificates, zoneinfo, locales, and templates that were left out, then runs the program inside the result.
@@ -120,7 +123,7 @@ docker run --rm hello-min hello
 
 ## Flags
 
-`export` and `apply` share these. Repeat `--binary` and `--config` for each path.
+`export` and `apply` share `--path`, `--binary`, `--config`, `--probe`, `--runtime`, and `--verbose`. Repeat `--binary` and `--config` for each path. `--from`, `--tag`, and `--user` belong to `apply`.
 
 | Flag | Meaning |
 | --- | --- |
@@ -132,6 +135,7 @@ docker run --rm hello-min hello
 | `--probe` | Shell command to run while tracing. Retried until it exits 0. |
 | `--runtime` | Also copy certificates, zoneinfo, and name lookup files. |
 | `--verbose` | Log every file as it is copied. |
+| `--user` | `apply` only. Numeric user for the scratch image, for example `65534:65534`. |
 
 Libraries loaded with `dlopen` are included, because the trace sees the open.
 

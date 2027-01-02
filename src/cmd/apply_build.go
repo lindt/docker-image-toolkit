@@ -47,7 +47,7 @@ func finishImage(from, tag string, command []string) error {
 	}
 	run := exportRunArgs(command)
 	devFile := filepath.Join(work, "Dockerfile")
-	if err := os.WriteFile(devFile, []byte(developmentDockerfile(from, run)), 0o644); err != nil {
+	if err := os.WriteFile(devFile, []byte(developmentDockerfile(from, run, imageUser)), 0o644); err != nil {
 		return err
 	}
 
@@ -75,7 +75,7 @@ func finishImage(from, tag string, command []string) error {
 	if err := os.Rename(exportDir, filepath.Join(imageDir, "root")); err != nil {
 		return err
 	}
-	scratch := scratchImageDockerfile(command, volumesFromLog(logOut))
+	scratch := scratchImageDockerfile(command, volumesFromLog(logOut), imageUser)
 	if err := os.WriteFile(filepath.Join(imageDir, "Dockerfile"), []byte(scratch), 0o644); err != nil {
 		return err
 	}
@@ -83,14 +83,20 @@ func finishImage(from, tag string, command []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stdout, "wrote %s\n", tag)
-	fmt.Fprintln(os.Stdout, runInvocation(tag, volumesFromLog(logOut)))
+	fmt.Fprintln(os.Stdout, runInvocation(tag, volumesFromLog(logOut), imageUser))
 	fmt.Fprint(os.Stdout, formatOmissions(omissionsFromLog(logOut)))
+	fmt.Fprint(os.Stdout, notesFromLog(logOut))
 	return nil
 }
 
-func runInvocation(tag string, volumes []string) string {
+func runInvocation(tag string, volumes []string, user string) string {
 	var b strings.Builder
 	b.WriteString("docker run --rm")
+	if user != "" {
+		b.WriteString(" --user ")
+		b.WriteString(user)
+		b.WriteString(" --cap-drop=ALL --security-opt no-new-privileges")
+	}
 	for _, volume := range volumes {
 		b.WriteString(" --mount type=tmpfs,destination=")
 		b.WriteString(volume)
@@ -122,14 +128,26 @@ func exportRunArgs(command []string) []string {
 	return args
 }
 
-func developmentDockerfile(base string, run []string) string {
-	return "FROM " + base + "\nCOPY docker-image-toolkit /docker-image-toolkit\nENV " + reportOmissionsEnv + "=1\nRUN " + jsonArgs(run) + "\n"
+func developmentDockerfile(base string, run []string, user string) string {
+	var b strings.Builder
+	b.WriteString("FROM " + base + "\n")
+	b.WriteString("COPY docker-image-toolkit /docker-image-toolkit\n")
+	b.WriteString("ENV " + reportOmissionsEnv + "=1\n")
+	if user != "" {
+		b.WriteString("ENV " + imageUserEnv + "=" + user + "\n")
+	}
+	b.WriteString("RUN " + jsonArgs(run) + "\n")
+	return b.String()
 }
 
-func scratchImageDockerfile(command, volumes []string) string {
+func scratchImageDockerfile(command, volumes []string, user string) string {
 	var b strings.Builder
 	b.WriteString("FROM scratch\n")
-	b.WriteString("COPY root /\n")
+	if user == "" {
+		b.WriteString("COPY root /\n")
+	} else {
+		b.WriteString("COPY --chown=" + user + " root /\n")
+	}
 	if len(command) > 0 {
 		b.WriteString("ENTRYPOINT [" + strconvQuote(command[0]) + "]\n")
 	}
@@ -138,6 +156,21 @@ func scratchImageDockerfile(command, volumes []string) string {
 	}
 	if len(volumes) > 0 {
 		b.WriteString("VOLUME " + jsonArgs(volumes) + "\n")
+	}
+	if user != "" {
+		b.WriteString("USER " + user + "\n")
+	}
+	return b.String()
+}
+
+func notesFromLog(log string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(log, "\n") {
+		line = plainLogLine(line)
+		if strings.HasPrefix(line, "port ") || strings.HasPrefix(line, "setuid file ") || strings.HasPrefix(line, "setgid file ") {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
 	}
 	return b.String()
 }

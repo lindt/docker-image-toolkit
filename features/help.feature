@@ -89,6 +89,8 @@ Feature: Help
       Without those flags, copy the files into --path and print the scratch stage.
       That stage is followed by certificates, zoneinfo, locales, and templates that were left out.
       With --tag, the image name is printed and then the docker run command, with a tmpfs mount for each volume.
+      --user sets the user of that image. The stage then has USER and COPY --chown, and the run command adds --user, --cap-drop=ALL, and --security-opt no-new-privileges.
+      A port below 1024, or a setuid file that was copied, is named on its own line.
       --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
       --probe is retried until it exits 0, so a server can finish starting.
 
@@ -107,6 +109,7 @@ Feature: Help
             --probe stringArray    shell command to run while tracing, retried until it succeeds
             --runtime              copy certificates, zoneinfo, and name lookup files
             --tag string           name of the image to write
+            --user string          numeric user for the scratch image, for example 65534:65534
             --verbose              log every file copied
       """
 

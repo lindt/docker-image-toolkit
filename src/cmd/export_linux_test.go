@@ -36,6 +36,8 @@ func isolateExport(t *testing.T) {
 	oldProbePause := probePause
 	oldOmissions := omissionSource
 	oldReport := reportOmissions
+	oldUser := imageUser
+	oldPorts := seenPrivilegedPorts
 	t.Cleanup(func() {
 		exportPath = oldPath
 		binaries = oldBinaries
@@ -55,6 +57,8 @@ func isolateExport(t *testing.T) {
 		probePause = oldProbePause
 		omissionSource = oldOmissions
 		reportOmissions = oldReport
+		imageUser = oldUser
+		seenPrivilegedPorts = oldPorts
 	})
 	exportPath = t.TempDir()
 	binaries = nil
@@ -71,6 +75,8 @@ func isolateExport(t *testing.T) {
 	includeRuntime = false
 	omissionSource = t.TempDir()
 	reportOmissions = false
+	imageUser = ""
+	seenPrivilegedPorts = map[int]struct{}{}
 }
 
 func TestRuntimePaths(t *testing.T) {
@@ -328,5 +334,32 @@ func TestServerWithoutProbeNamesWhatToPass(t *testing.T) {
 	err := exeee([]string{"sleep", "30"})
 	if err == nil || !strings.Contains(err.Error(), "Pass --probe") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestPrivilegedPortAndSetuidNotes(t *testing.T) {
+	isolateExport(t)
+	family, port, ok := portFromSockaddr([]byte{2, 0, 0, 80})
+	if !ok || family != syscall.AF_INET || port != 80 {
+		t.Fatalf("family = %d port = %d", family, port)
+	}
+	noteBind(syscall.AF_INET, 80)
+	noteBind(syscall.AF_INET, 8080)
+	noteBind(syscall.AF_UNIX, 1)
+	noteBind(syscall.AF_INET, 0)
+	helper := filepath.Join(exportPath, "opt", "app", "helper")
+	if err := os.MkdirAll(filepath.Dir(helper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(helper, os.ModeSetuid|0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := userNotes()
+	want := "port 80 is below 1024. Use a higher port, or add --cap-add NET_BIND_SERVICE to the run command.\nsetuid file /opt/app/helper is still in the image. The run command keeps it from changing user.\n"
+	if got != want {
+		t.Fatalf("notes = %q", got)
 	}
 }

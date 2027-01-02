@@ -5,7 +5,7 @@
 # copies this binary, and that stage has to be the real architecture.
 #
 #   docker buildx build --platform linux/amd64,linux/arm64 \
-#     -t ghcr.io/lindt/docker-image-toolkit:0.4.0 --push .
+#     -t ghcr.io/lindt/docker-image-toolkit:0.5.0 --push .
 FROM --platform=$BUILDPLATFORM golang:1.24.4 AS build
 
 ARG TARGETARCH
@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     -o /docker-image-toolkit .
 
 FROM scratch
-ARG TOOLKIT_VERSION=0.4.0
+ARG TOOLKIT_VERSION=0.5.0
 LABEL org.opencontainers.image.source=https://github.com/lindt/docker-image-toolkit \
       org.opencontainers.image.version=$TOOLKIT_VERSION \
       org.opencontainers.image.licenses=GPL-3.0-only \

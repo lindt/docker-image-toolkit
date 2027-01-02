@@ -13,7 +13,7 @@
 # See examples/nginx/README.md for what this request left out.
 FROM nginx:1.27 AS development
 
-COPY --from=ghcr.io/lindt/docker-image-toolkit:0.4.0 /docker-image-toolkit /docker-image-toolkit
+COPY --from=ghcr.io/lindt/docker-image-toolkit:0.5.0 /docker-image-toolkit /docker-image-toolkit
 RUN /docker-image-toolkit export --path=/export \
   --runtime \
   --probe 'curl --fail --silent http://127.0.0.1/' \

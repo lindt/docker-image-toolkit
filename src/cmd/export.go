@@ -7,6 +7,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +38,7 @@ var seenBinaries = map[string]struct{}{}
 var seenConfigs = map[string]struct{}{}
 var seenReads = map[string]struct{}{}
 var seenWriteOnly = map[string]struct{}{}
+var seenPrivilegedPorts = map[int]struct{}{}
 var suppressVolumeReport bool
 var includeRuntime bool
 var reportOmissions bool
@@ -193,6 +195,7 @@ func exeee(args []string) error {
 	}
 	seenReads = map[string]struct{}{}
 	seenWriteOnly = map[string]struct{}{}
+	seenPrivilegedPorts = map[int]struct{}{}
 
 	if len(args) > 0 {
 		if len(probes) > len(args) {
@@ -253,7 +256,12 @@ func exeee(args []string) error {
 		return err
 	}
 	if reportOmissions {
-		return printOmissions()
+		if err := printOmissions(); err != nil {
+			return err
+		}
+	}
+	if os.Getenv(imageUserEnv) != "" {
+		fmt.Fprint(os.Stdout, userNotes())
 	}
 	return nil
 }
@@ -527,10 +535,85 @@ func RecordSysCallTraces() strace.EventCallback {
 				recordAccess(t, record, pathArg)
 			} else if pathArg, ok := statSyscall(sysno); ok {
 				recordExistingFile(t, record, pathArg)
+			} else if sysno == unix.SYS_BIND {
+				recordBind(t, record)
 			}
 		}
 		return nil
 	}
+}
+
+func recordBind(t strace.Task, record *strace.TraceRecord) {
+	if int64(record.Syscall.Ret[0].Int()) != 0 {
+		return
+	}
+	var buf [4]byte
+	if _, err := t.Read(record.Syscall.Args[1].Pointer(), &buf); err != nil {
+		return
+	}
+	family, port, ok := portFromSockaddr(buf[:])
+	if !ok {
+		return
+	}
+	noteBind(family, port)
+}
+
+// portFromSockaddr reads sockaddr_in and sockaddr_in6. The family is host
+// order and the port is network order.
+func portFromSockaddr(buf []byte) (family, port uint16, ok bool) {
+	if len(buf) < 4 {
+		return 0, 0, false
+	}
+	return binary.LittleEndian.Uint16(buf[0:2]), binary.BigEndian.Uint16(buf[2:4]), true
+}
+
+func noteBind(family, port uint16) {
+	if family != unix.AF_INET && family != unix.AF_INET6 {
+		return
+	}
+	if port > 0 && port < 1024 {
+		seenPrivilegedPorts[int(port)] = struct{}{}
+	}
+}
+
+func userNotes() string {
+	var b strings.Builder
+	ports := make([]int, 0, len(seenPrivilegedPorts))
+	for port := range seenPrivilegedPorts {
+		ports = append(ports, port)
+	}
+	sort.Ints(ports)
+	for _, port := range ports {
+		fmt.Fprintf(&b, "port %d is below 1024. Use a higher port, or add --cap-add NET_BIND_SERVICE to the run command.\n", port)
+	}
+	for _, line := range setuidCopies(exportPath) {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func setuidCopies(root string) []string {
+	var found []string
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil || rel == "." {
+			return nil
+		}
+		name := "/" + filepath.ToSlash(rel)
+		if info.Mode()&os.ModeSetuid != 0 {
+			found = append(found, "setuid file "+name+" is still in the image. The run command keeps it from changing user.")
+		}
+		if info.Mode()&os.ModeSetgid != 0 {
+			found = append(found, "setgid file "+name+" is still in the image. The run command keeps it from changing user.")
+		}
+		return nil
+	})
+	sort.Strings(found)
+	return found
 }
 
 func readUserPath(t strace.Task, addr strace.Addr) (string, bool) {
