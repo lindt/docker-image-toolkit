@@ -27,6 +27,24 @@ Feature: Apply
       my_command
       """
 
+  Scenario: Runs as a user other than root
+    Given created a Docker build description like this
+      """
+      FROM alpine:3.25 as development
+
+      COPY docker-image-toolkit /docker-image-toolkit
+      RUN /docker-image-toolkit export --path=/export -- /usr/bin/id -u
+
+      FROM scratch
+      COPY --from=development /export /
+      ENTRYPOINT ["/usr/bin/id"]
+      """
+    When I build this docker image
+    Then instantiating the image as user «65534:65534» with command «-u» results in
+      """
+      65534
+      """
+
   Scenario: missing command
     When I execute «/bin/docker-image-toolkit apply» and it fails
     Then I get

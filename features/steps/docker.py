@@ -258,6 +258,16 @@ def check_output_of_docker(context, command):
     assert out == context.text.strip(), f"{out} does not match {context.text}"
 
 
+@then('instantiating the image as user «{user}» with command «{command}» results in')
+def check_output_as_user(context, user, command):
+    out = canonical_arch(
+        check_output(
+            ["docker", "run", "--rm", "--user", user, "docker-image-toolkit"] + command.split(" ")
+        ).decode("utf-8")
+    ).strip()  # TODO: shlex
+    assert out == context.text.strip(), f"{out} does not match {context.text}"
+
+
 @given('it contains {amount:d} files')
 @then('it contains {amount:d} files')
 def ensure_files(context, amount):
