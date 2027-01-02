@@ -26,7 +26,7 @@ docker run --rm my-program:min
 
 The socket lets `apply` ask Docker to build. Podman, nerdctl, and Buildah work the same way when their CLI is on `PATH` or their socket is mounted. Tracing itself does not talk to a daemon: the toolkit is a static Linux binary and watches the command with `ptrace`.
 
-Run the command the way production will run it. A path this run never opens stays out of the image.
+Run the command the way production will run it. A path this run never opens stays out of the image. When the image is written, the toolkit prints the `docker run` command, with a tmpfs mount for each volume.
 
 ## What one run keeps
 
@@ -45,7 +45,7 @@ A file is copied when any of these is true:
 - You name it with `--binary` (the program and the libraries it links) or `--config` (a file or directory, copied as it is).
 - You pass `--runtime`, and the image has them: the certificate store, the zoneinfo tree, `/etc/localtime`, `/etc/hosts`, `/etc/resolv.conf`, `/etc/nsswitch.conf`, and the name-lookup libraries `libnss_dns`, `libnss_files`, and `libresolv`.
 
-A file opened only for writing is left out. Its directory is recorded as a volume. `apply --tag` puts that volume on the image. Mount it when you run the container. The [nginx example](examples/nginx/README.md) needs tmpfs for its cache, logs, and pid file.
+A file opened only for writing is left out. A file opened for reading and writing under `/tmp`, `/var/tmp`, `/run`, `/var/run`, `/var/log`, or `/var/cache` is left out the same way. Its directory is recorded as a volume. `apply --tag` puts that volume on the image and prints the mount in the run command. The [nginx example](examples/nginx/README.md) needs those mounts for its cache, logs, and pid file. A read-write file anywhere else, such as a database under `/app`, is copied.
 
 A server that stays running needs `--probe`. The probe is a shell command, retried until it exits 0. The files that successful request opens are kept.
 
@@ -57,7 +57,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   -- /docker-entrypoint.sh nginx -g 'daemon off;'
 ```
 
-One trace is one run. A later request that opens a file this run never touched will not find it. For nginx, that includes `50x.html` and the dynamic modules. Name those with `--config` or `--binary`, or make the probe open them. The nginx notes list each one.
+One trace is one run. `apply` then prints the certificates, zoneinfo, locales, and templates that were left out. A later request that opens a file this run never touched will not find it. For nginx, that includes `50x.html` and the dynamic modules. Name those with `--config` or `--binary`, or make the probe open them. The nginx notes list each one.
 
 ## Less for an intruder to use
 

@@ -5,6 +5,7 @@ from glob import glob
 import os.path
 import os
 import re
+import shlex
 
 
 def _host_platform():
@@ -27,6 +28,37 @@ def _toolkit_command(command):
         f'{os.getcwd()}/build/docker-image-toolkit:/bin/docker-image-toolkit',
         'alpine:3.25',
     ] + command.split(' ')
+
+
+@when('I apply «{command}» with the builder')
+def apply_with_builder(context, command):
+    parts = shlex.split(command)
+    tag = None
+    if '--tag' in parts:
+        tag = parts[parts.index('--tag') + 1]
+    if tag:
+        run(['docker', 'rmi', '-f', tag], stdout=DEVNULL, stderr=DEVNULL)
+    completed = run(
+        [
+            'docker',
+            'run',
+            '--rm',
+            '--platform',
+            _host_platform(),
+            '-v',
+            f'{os.getcwd()}/build/docker-image-toolkit:/bin/docker-image-toolkit',
+            '-v',
+            '/var/run/docker.sock:/var/run/docker.sock',
+            'alpine:3.25',
+        ] + parts,
+        stdout=PIPE,
+        stderr=PIPE,
+        text=True,
+    )
+    if tag:
+        run(['docker', 'rmi', '-f', tag], stdout=DEVNULL, stderr=DEVNULL)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    context.result = completed.stdout.strip()
 
 
 @when('I execute «{command}»')

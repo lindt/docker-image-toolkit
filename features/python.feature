@@ -74,6 +74,47 @@ Feature: Python
       usr/lib/python3.14/os.py
       """
 
+  @disableTooLongStep
+  Scenario: An option before the program
+    Given a file «foo.py» is created
+      """
+      #!/usr/bin/env -S python3
+      print('worked')
+      """
+    Given created a Docker build description like this
+      """
+      FROM alpine:3.25 as development
+
+      RUN apk add python3 coreutils
+
+      COPY docker-image-toolkit /docker-image-toolkit
+      COPY foo.py /foo.py
+      RUN chmod +x /foo.py
+
+      RUN /docker-image-toolkit export --path=/export -- /foo.py
+
+      FROM scratch
+      COPY --from=development /export /
+      """
+    When I build this docker image
+    Then instantiating the image with command «/foo.py» results in
+      """
+      worked
+      """
+    Then it contains the following files
+      """
+      foo.py
+      lib/ld-musl-x86_64.so.1
+      usr/bin/env
+      usr/bin/python3
+      usr/bin/python3.14
+      usr/lib/libpython3.14.so.1.0
+      usr/lib/python3.14/encodings/__init__.py
+      usr/lib/python3.14/encodings/aliases.py
+      usr/lib/python3.14/encodings/utf_8.py
+      usr/lib/python3.14/os.py
+      """
+
   Scenario: dynamic libraries
     Given a file «foo.py» is created
       """

@@ -17,7 +17,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const reportOmissionsEnv = "DOCKER_IMAGE_TOOLKIT_REPORT"
+
 var validatePath = "/export"
+
+// omissionSource is the tree compared with the export. Tests point it at a
+// fixture so they do not walk the machine running the test.
+var omissionSource = "/"
 
 var validateCmd = &cobra.Command{
 	Use:   "validate [flags] -- command [arguments]",
@@ -51,6 +57,33 @@ func runValidate(cmd *cobra.Command, args []string) error {
 	}
 	writeReport(os.Stdout, copied, omitted)
 	return probeExport(validatePath, args)
+}
+
+func printOmissions() error {
+	omitted, err := omissionLines(exportPath)
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(os.Stdout, formatOmissions(omitted))
+	return nil
+}
+
+func omissionLines(export string) ([]string, error) {
+	copied, err := copiedPaths(export)
+	if err != nil {
+		return nil, err
+	}
+	return omittedPaths(omissionSource, export, pathSet(copied))
+}
+
+func formatOmissions(lines []string) string {
+	var b strings.Builder
+	b.WriteString("not copied:\n")
+	for _, line := range lines {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func writeReport(out *os.File, copied, omitted []string) {

@@ -50,7 +50,7 @@ func TestApplyRequiresImageAndTag(t *testing.T) {
 
 func TestFinishDockerfiles(t *testing.T) {
 	dev := developmentDockerfile("alpine:3.25", []string{"/docker-image-toolkit", "export", "--path=/export", "--", "echo", "hello"})
-	if !strings.Contains(dev, "FROM alpine:3.25\n") || !strings.Contains(dev, `RUN ["/docker-image-toolkit", "export", "--path=/export", "--", "echo", "hello"]`) {
+	if !strings.Contains(dev, "FROM alpine:3.25\n") || !strings.Contains(dev, "ENV DOCKER_IMAGE_TOOLKIT_REPORT=1\n") || !strings.Contains(dev, `RUN ["/docker-image-toolkit", "export", "--path=/export", "--", "echo", "hello"]`) {
 		t.Fatalf("development = %q", dev)
 	}
 	scratch := scratchImageDockerfile([]string{"/bin/echo", "hello"}, []string{"/run"})
@@ -111,6 +111,21 @@ func TestVolumesFromLog(t *testing.T) {
 	got := volumesFromLog("Step 1\nvolumes:\n/run\n/var/log/nginx\nSuccessfully built\n")
 	if strings.Join(got, "\n") != "/run\n/var/log/nginx" {
 		t.Fatalf("volumes = %v", got)
+	}
+	prefixed := "#8 0.5 volumes:\n#8 0.5 /run\n#8 0.6 not copied:\n#8 0.6 /etc/ssl\n"
+	if strings.Join(volumesFromLog(prefixed), "\n") != "/run" {
+		t.Fatalf("volumes = %v", volumesFromLog(prefixed))
+	}
+	if strings.Join(omissionsFromLog(prefixed), "\n") != "/etc/ssl" {
+		t.Fatalf("omissions = %v", omissionsFromLog(prefixed))
+	}
+}
+
+func TestRunInvocationListsVolumes(t *testing.T) {
+	got := runInvocation("app:min", []string{"/run", "/var/log"})
+	want := "docker run --rm --mount type=tmpfs,destination=/run --mount type=tmpfs,destination=/var/log app:min"
+	if got != want {
+		t.Fatalf("command = %q", got)
 	}
 }
 

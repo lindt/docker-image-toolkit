@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -33,6 +34,8 @@ func isolateExport(t *testing.T) {
 	oldRuntime := includeRuntime
 	oldProbeGiveUp := probeGiveUp
 	oldProbePause := probePause
+	oldOmissions := omissionSource
+	oldReport := reportOmissions
 	t.Cleanup(func() {
 		exportPath = oldPath
 		binaries = oldBinaries
@@ -50,6 +53,8 @@ func isolateExport(t *testing.T) {
 		includeRuntime = oldRuntime
 		probeGiveUp = oldProbeGiveUp
 		probePause = oldProbePause
+		omissionSource = oldOmissions
+		reportOmissions = oldReport
 	})
 	exportPath = t.TempDir()
 	binaries = nil
@@ -64,6 +69,8 @@ func isolateExport(t *testing.T) {
 	applyTag = ""
 	applyFrom = ""
 	includeRuntime = false
+	omissionSource = t.TempDir()
+	reportOmissions = false
 }
 
 func TestRuntimePaths(t *testing.T) {
@@ -242,6 +249,37 @@ func TestDropWriteOnlyKeepsRequestedConfig(t *testing.T) {
 	dropWriteOnlyCopies(map[string]struct{}{"/keep": {}})
 	if len(configs) != 1 || configs[0] != "/keep" {
 		t.Fatalf("configs = %v", configs)
+	}
+}
+
+func TestScratchReadWriteStaysOutOfProgramFiles(t *testing.T) {
+	for _, path := range []string{"/tmp/a", "/var/tmp/a", "/run/a", "/var/run/a", "/var/log/a", "/var/cache/a"} {
+		if !scratchReadWrite(syscall.O_RDWR|syscall.O_CREAT, path) {
+			t.Fatalf("%s should be left out", path)
+		}
+	}
+	if scratchReadWrite(syscall.O_RDWR, "/app/db") {
+		t.Fatal("/app/db is part of the program")
+	}
+	if scratchReadWrite(syscall.O_WRONLY, "/tmp/a") {
+		t.Fatal("a write-only open is handled on its own")
+	}
+}
+
+func TestShebangKeepsTheProgramAfterEnvOption(t *testing.T) {
+	interp, arg, ok := parseShebang("#!/usr/bin/env -S python3\n")
+	if !ok || interp != "/usr/bin/env" || arg != "-S python3" {
+		t.Fatalf("interp = %q arg = %q ok = %v", interp, arg, ok)
+	}
+	if programAfterEnvOptions(arg) != "python3" {
+		t.Fatal(programAfterEnvOptions(arg))
+	}
+	if programAfterEnvOptions("-S -u python3") != "python3" {
+		t.Fatal(programAfterEnvOptions("-S -u python3"))
+	}
+	interp, arg, ok = parseShebang("#!/bin/sh\n")
+	if !ok || interp != "/bin/sh" || arg != "" {
+		t.Fatalf("interp = %q arg = %q", interp, arg)
 	}
 }
 

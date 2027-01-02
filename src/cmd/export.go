@@ -39,6 +39,7 @@ var seenReads = map[string]struct{}{}
 var seenWriteOnly = map[string]struct{}{}
 var suppressVolumeReport bool
 var includeRuntime bool
+var reportOmissions bool
 var tracedPIDs sync.Map
 
 var InfoLogger *log.Logger = log.New(os.Stderr, "INFO: ", log.Ldate|log.Ltime)
@@ -51,6 +52,7 @@ var exportCmd = &cobra.Command{
 	Long: `Run a command and copy the binaries, libraries, and files it uses
 into --path. Copy that directory into a scratch image.
 A file opened only for writing is not copied. Its directory is printed as a volume.
+A file opened for reading and writing under /tmp, /var/tmp, /run, /var/run, /var/log, or /var/cache is left out the same way.
 --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
 --probe is retried until it exits 0, so a server can finish starting.`,
 	Example: `  docker-image-toolkit export --path /export -- /usr/bin/my-program
@@ -167,6 +169,9 @@ func runExport(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 && len(binaries) == 0 && len(configs) == 0 {
 		return fmt.Errorf("nothing to export: pass a command after --, or set --binary or --config")
 	}
+	if os.Getenv(reportOmissionsEnv) == "1" {
+		reportOmissions = true
+	}
 	return exeee(args)
 }
 
@@ -244,7 +249,13 @@ func exeee(args []string) error {
 	for _, pp := range directories {
 		os.MkdirAll(filepath.Join(exportPath, pp), os.ModePerm)
 	}
-	return publishVolumes()
+	if err := publishVolumes(); err != nil {
+		return err
+	}
+	if reportOmissions {
+		return printOmissions()
+	}
+	return nil
 }
 
 func startTrace(command []string, forwardOutput bool) (*sync.WaitGroup, <-chan error) {
@@ -470,6 +481,21 @@ func isWriteOnly(val uint64) bool {
 	return val&syscall.O_ACCMODE == syscall.O_WRONLY
 }
 
+// scratchReadWrite is a read-write open under a directory that exists to be
+// written at runtime. The bytes from this run are not part of the program.
+func scratchReadWrite(flags uint64, path string) bool {
+	if flags&syscall.O_ACCMODE != syscall.O_RDWR {
+		return false
+	}
+	clean := filepath.Clean(path)
+	for _, dir := range []string{"/tmp", "/var/tmp", "/run", "/var/run", "/var/log", "/var/cache"} {
+		if clean == dir || strings.HasPrefix(clean, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func isDirectory(val uint64) bool {
 	return val&uint64(syscall.O_DIRECTORY) != 0
 }
@@ -550,7 +576,7 @@ func recordOpen(t strace.Task, record *strace.TraceRecord, pathArg, flagsArg int
 		return
 	}
 	path = resolveTracedPath(record.PID, path)
-	if isWriteOnly(flags) {
+	if isWriteOnly(flags) || scratchReadWrite(flags, path) {
 		noteWriteOnly(path)
 		return
 	}
@@ -661,14 +687,45 @@ func includeShebang(path string) {
 		return
 	}
 	line, _, _ := strings.Cut(text, "\n")
-	fields := strings.Fields(strings.TrimPrefix(line, "#!"))
-	if len(fields) == 0 {
+	interp, arg, ok := parseShebang(line)
+	if !ok {
 		return
 	}
-	appendBinary(resolveProgram(fields[0]))
-	if filepath.Base(fields[0]) == "env" && len(fields) > 1 {
-		appendBinary(resolveProgram(fields[1]))
+	appendBinary(resolveProgram(interp))
+	if filepath.Base(interp) == "env" {
+		if program := programAfterEnvOptions(arg); program != "" {
+			appendBinary(resolveProgram(program))
+		}
 	}
+}
+
+// parseShebang matches the kernel. The first token is the interpreter.
+// The rest of the line is one argument, and quotes are not special.
+func parseShebang(line string) (interp, arg string, ok bool) {
+	line = strings.TrimPrefix(line, "#!")
+	line = strings.Trim(line, " \t\r\n")
+	if line == "" {
+		return "", "", false
+	}
+	i := strings.IndexAny(line, " \t")
+	if i < 0 {
+		return line, "", true
+	}
+	interp = line[:i]
+	arg = strings.Trim(line[i+1:], " \t\r\n")
+	return interp, arg, true
+}
+
+// programAfterEnvOptions is the program env will execute. A leading option
+// such as -S is env's own flag, not the program.
+func programAfterEnvOptions(arg string) string {
+	for _, field := range strings.Fields(arg) {
+		if strings.HasPrefix(field, "-") {
+			continue
+		}
+		return field
+	}
+	return ""
 }
 
 func resolveProgram(program string) string {

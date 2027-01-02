@@ -23,6 +23,8 @@ var applyCmd = &cobra.Command{
 	Long: `Build a scratch image of the files a command needs.
 Pass --from with the image that contains the command and --tag with the name to write.
 Without those flags, copy the files into --path and print the scratch stage.
+That stage is followed by certificates, zoneinfo, locales, and templates that were left out.
+With --tag, the image name is printed and then the docker run command, with a tmpfs mount for each volume.
 --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
 --probe is retried until it exits 0, so a server can finish starting.`,
 	Example:      `  docker-image-toolkit apply --tag my-program:min --from ubuntu:24.04 -- /usr/bin/my-program`,
@@ -55,7 +57,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	fmt.Fprint(os.Stdout, scratchStage(args, exportPath, volumeDirectories(seenWriteOnly)))
-	return nil
+	return printOmissions()
 }
 
 func scratchStage(command []string, copyPath string, volumes []string) string {

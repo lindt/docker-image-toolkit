@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -82,14 +83,16 @@ func shebangInterpreter(path string) (string, bool) {
 		return "", false
 	}
 	line, _, _ := strings.Cut(text, "\n")
-	fields := strings.Fields(strings.TrimPrefix(line, "#!"))
-	if len(fields) == 0 {
+	interp, arg, ok := parseShebang(line)
+	if !ok {
 		return "", false
 	}
-	if len(fields) > 1 && (fields[0] == "/usr/bin/env" || fields[0] == "env") {
-		return fields[1], true
+	if filepath.Base(interp) == "env" {
+		if program := programAfterEnvOptions(arg); program != "" {
+			return program, true
+		}
 	}
-	return fields[0], true
+	return interp, true
 }
 
 func elfArch(path string) (string, bool, error) {

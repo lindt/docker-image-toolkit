@@ -83,7 +83,21 @@ func finishImage(from, tag string, command []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stdout, "wrote %s\n", tag)
+	fmt.Fprintln(os.Stdout, runInvocation(tag, volumesFromLog(logOut)))
+	fmt.Fprint(os.Stdout, formatOmissions(omissionsFromLog(logOut)))
 	return nil
+}
+
+func runInvocation(tag string, volumes []string) string {
+	var b strings.Builder
+	b.WriteString("docker run --rm")
+	for _, volume := range volumes {
+		b.WriteString(" --mount type=tmpfs,destination=")
+		b.WriteString(volume)
+	}
+	b.WriteString(" ")
+	b.WriteString(tag)
+	return b.String()
 }
 
 func exportRunArgs(command []string) []string {
@@ -109,7 +123,7 @@ func exportRunArgs(command []string) []string {
 }
 
 func developmentDockerfile(base string, run []string) string {
-	return "FROM " + base + "\nCOPY docker-image-toolkit /docker-image-toolkit\nRUN " + jsonArgs(run) + "\n"
+	return "FROM " + base + "\nCOPY docker-image-toolkit /docker-image-toolkit\nENV " + reportOmissionsEnv + "=1\nRUN " + jsonArgs(run) + "\n"
 }
 
 func scratchImageDockerfile(command, volumes []string) string {
@@ -141,11 +155,19 @@ func strconvQuote(s string) string {
 }
 
 func volumesFromLog(log string) []string {
+	return sectionFromLog(log, "volumes:")
+}
+
+func omissionsFromLog(log string) []string {
+	return sectionFromLog(log, "not copied:")
+}
+
+func sectionFromLog(log, header string) []string {
 	var out []string
 	seen := false
 	for _, line := range strings.Split(log, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "volumes:" {
+		line = plainLogLine(line)
+		if line == header {
 			seen = true
 			continue
 		}
@@ -162,6 +184,20 @@ func volumesFromLog(log string) []string {
 		break
 	}
 	return out
+}
+
+// plainLogLine drops a BuildKit prefix such as "#12 0.341 ".
+func plainLogLine(line string) string {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "#") {
+		return line
+	}
+	rest := strings.TrimSpace(strings.TrimLeft(line, "#0123456789"))
+	time, message, ok := strings.Cut(rest, " ")
+	if !ok || !strings.Contains(time, ".") {
+		return line
+	}
+	return strings.TrimSpace(message)
 }
 
 func copyExecutable(dest string) error {

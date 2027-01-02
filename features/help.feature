@@ -39,6 +39,7 @@ Feature: Help
       Run a command and copy the binaries, libraries, and files it uses
       into --path. Copy that directory into a scratch image.
       A file opened only for writing is not copied. Its directory is printed as a volume.
+      A file opened for reading and writing under /tmp, /var/tmp, /run, /var/run, /var/log, or /var/cache is left out the same way.
       --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
       --probe is retried until it exits 0, so a server can finish starting.
 
@@ -86,6 +87,8 @@ Feature: Help
       Build a scratch image of the files a command needs.
       Pass --from with the image that contains the command and --tag with the name to write.
       Without those flags, copy the files into --path and print the scratch stage.
+      That stage is followed by certificates, zoneinfo, locales, and templates that were left out.
+      With --tag, the image name is printed and then the docker run command, with a tmpfs mount for each volume.
       --runtime also copies certificates, zoneinfo, and name lookup files when they are installed.
       --probe is retried until it exits 0, so a server can finish starting.
 
