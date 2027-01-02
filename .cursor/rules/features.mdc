@@ -1,0 +1,29 @@
+---
+description: Gherkin rules the language and lint jobs enforce
+globs: features/**
+alwaysApply: false
+---
+
+# Features
+
+The feature title must match the filename. Underscores become spaces, and the match ignores case. `features/later_files.feature` is titled `Later files`. Do not retitle it `Runtime`.
+
+Scenario titles start with a capital letter.
+
+Do not use `Runtime`, `runtime`, `zoneinfo`, or `setuid` in a feature description or a scenario title. The language job flags those words. They may stay inside a docstring, including help text and expected output:
+
+```gherkin
+Scenario: Names a file that changes owner
+  Then the output contains
+    """
+    setuid file /opt/app/helper is still in the image.
+    """
+```
+
+A step near 100 characters needs `@disableTooLongStep`. A `<` inside a docstring needs `@disableUnknownVariable`.
+
+Expected file lists use amd64 names such as `lib/ld-musl-x86_64.so.1`. Do not add the arm64 spelling.
+
+Leave the Spring Boot parent in `features/java.feature` unchanged unless Maven Central returns 404 for that version.
+
+`features/help.feature` must match a real `--help` capture. Adding a flag changes the alignment of every flag line.

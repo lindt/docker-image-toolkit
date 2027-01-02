@@ -1,0 +1,30 @@
+---
+description: Linux Go conventions for the tracer and the scratch image
+globs: src/**/*.go
+alwaysApply: false
+---
+
+# Go sources
+
+New Linux files start with `//go:build linux` and this copyright block. There is no blank line inside it:
+
+```go
+//go:build linux
+
+/*
+Copyright © 2025 Manitaro
+*/
+package cmd
+```
+
+`gofmt` deletes a blank line inside the copyright of older files such as `src/cmd/root.go`. Format only the file you edit, and put that blank line back if `gofmt` removes it.
+
+amd64 and arm64 syscall numbers differ. arm64 has no `SYS_OPEN`, `SYS_ACCESS`, or `SYS_STAT`. A number that exists on both goes in the shared Linux file as `unix.SYS_*`.
+
+Do not call `scanFindings("/")` or `printOmissions` on `/`. Point tests at `t.TempDir()`.
+
+`CopyDirectory` uses `Stat` (it follows symlinks) and then `Lchown`. Ignore `EPERM` and `EACCES`. Leave that copy on `Stat`.
+
+Scratch has no `PATH`. `ENTRYPOINT` is the first argument as given, for example `/bin/echo`.
+
+`apply --user` is a numeric id, for example `65534:65534`. It writes `USER` and `COPY --chown`. The printed run command adds `--user`, `--cap-drop=ALL`, and `--security-opt no-new-privileges`.

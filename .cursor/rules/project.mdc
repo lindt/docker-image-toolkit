@@ -1,0 +1,22 @@
+---
+description: How to change docker-image-toolkit without breaking CI or a release
+alwaysApply: true
+---
+
+# Docker Image Toolkit
+
+Trace a command, copy the files it uses, and write a scratch image. Go lives in `src/`. The module path is `golang.org/manitaro/docker-image-toolkit`. Leave that path unchanged.
+
+The published GitHub repository and the ghcr package are `lindt/docker-image-toolkit`. Pass `-R lindt/docker-image-toolkit` to `gh`. Do not push tags or images to `manitaro`. The only branch is `main`.
+
+CI on ubuntu-latest runs `bin/test_specification`, `bin/unittest`, `bin/language`, `bin/lint`, and `bin/format`. Format is Black 22.3.0 (`--skip-string-normalization --target-version py310`) plus `gherkin/format`. Check with `check=1 bin/format`.
+
+Do not commit `build/`, `dist/`, or `.venv`. Do not move an existing release tag. Image tags have no leading `v`, and `:latest` tracks the newest release. A multi-arch image needs a docker-container builder.
+
+Do not run `gofmt` across the tree. Format only files you edit. Do not walk the host root from a test: `scanFindings("/")` and `printOmissions` against `/` hang the unit-test job.
+
+Feature expectations use amd64 path names. The harness rewrites aarch64 before comparing. Run Docker tests on the native architecture. Do not force qemu or Rosetta. `ptrace` under emulation is unreliable.
+
+`features/help.feature` is a capture of the real binary. After changing long text or flags, recapture `--help` and paste it. Cobra sorts flags and realigns the column.
+
+Do not implement a commented TODO unless the task asks for it. Read `AGENTS.md` for the feature-title, language, and `--user` details.
